@@ -31,12 +31,15 @@ final class ProfileStore {
             .setKeySize(256).build());
         return kg.generateKey();
     }
-    void save(String profile) throws Exception {
+    boolean isPersonal() { return prefs.getBoolean("personal", false); }
+    void save(String profile) throws Exception { save(profile, false); }
+    void savePersonal(String profile) throws Exception { save(profile, true); }
+    private void save(String profile, boolean personal) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(true));
         byte[] cipherText = cipher.doFinal(profile.getBytes(StandardCharsets.UTF_8));
         if (!prefs.edit().putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
-            .putString("data", Base64.encodeToString(cipherText, Base64.NO_WRAP)).commit())
+            .putString("data", Base64.encodeToString(cipherText, Base64.NO_WRAP)).putBoolean("personal", personal).commit())
             throw new IllegalStateException("Profile save failed");
     }
     String load() throws Exception {
