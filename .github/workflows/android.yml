@@ -29,11 +29,11 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/VPN-Radar-0.1.0-debug.apk
-          (cd dist && sha256sum VPN-Radar-0.1.0-debug.apk > SHA256SUMS.txt)
+          cp "$APK" dist/VPN-Radar-0.1.1-Personal-debug.apk
+          (cd dist && sha256sum VPN-Radar-0.1.1-Personal-debug.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: VPN-Radar-0.1.0-debug
+          name: VPN-Radar-0.1.1-Personal-debug
           path: dist/
           if-no-files-found: error
   smoke:
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VPN-Radar-0.1.0-debug
+          name: VPN-Radar-0.1.1-Personal-debug
           path: dist
       - name: Enable KVM
         run: |
@@ -57,7 +57,7 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb install dist/VPN-Radar-0.1.0-debug.apk
+            adb install dist/VPN-Radar-0.1.1-Personal-debug.apk
             adb shell am start -W -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell pidof com.vpnradar.android
@@ -65,3 +65,18 @@ jobs:
             adb pull /sdcard/vpn-radar.xml /tmp/vpn-radar.xml
             grep -q 'VPN выключен' /tmp/vpn-radar.xml
             grep -q 'Нет сохранённого профиля' /tmp/vpn-radar.xml
+            grep -q 'Настроить Амстердам' /tmp/vpn-radar.xml
+            python3 -c 'import re, xml.etree.ElementTree as ET; el=next(n for n in ET.parse("/tmp/vpn-radar.xml").iter("node") if n.get("text")=="Настроить Амстердам"); x1,y1,x2,y2=map(int,re.findall(r"\d+",el.get("bounds"))); print((x1+x2)//2,(y1+y2)//2)' > /tmp/activation-tap
+            adb shell input tap $(cat /tmp/activation-tap)
+            sleep 3
+            adb shell uiautomator dump /sdcard/vpn-radar.xml
+            adb pull /sdcard/vpn-radar.xml /tmp/personal.xml
+            grep -q 'Ключ активации (открытый)' /tmp/personal.xml
+            python3 -c 'import re, xml.etree.ElementTree as ET; print(next(re.search(r"[A-Za-z0-9+/]{43}=", n.get("text","")).group() for n in ET.parse("/tmp/personal.xml").iter("node") if "Ключ активации (открытый)" in n.get("text","")))' > /tmp/public-key
+            adb shell am force-stop com.vpnradar.android
+            adb shell am start -W -n com.vpnradar.android/.MainActivity
+            sleep 4
+            adb shell uiautomator dump /sdcard/vpn-radar.xml
+            adb pull /sdcard/vpn-radar.xml /tmp/restart.xml
+            grep -Fq "$(cat /tmp/public-key)" /tmp/restart.xml
+            grep -q 'VPN выключен' /tmp/restart.xml
