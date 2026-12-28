@@ -94,13 +94,16 @@ jobs:
       - name: Choose an available TV image
         id: tv
         run: |
-          sdkmanager --list > /tmp/sdk-packages.txt
-          grep -Eo 'system-images;android-(30|31|32|33|34|35);(android-tv|google-tv);x86_64' /tmp/sdk-packages.txt | sort -uVr > /tmp/tv-images.txt
+          sdkmanager_bin=$(find "$ANDROID_HOME/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)
+          test -x "$sdkmanager_bin"
+          "$sdkmanager_bin" --list > /tmp/sdk-packages.txt
+          grep -Eo 'system-images;android-(30|31|32|33|34|35);(android-tv|google-tv);x86(_64)?' /tmp/sdk-packages.txt | sort -uVr > /tmp/tv-images.txt
           read -r image < /tmp/tv-images.txt
           test -n "$image"
           IFS=';' read -r _ platform target arch <<< "$image"
           echo "api=${platform#android-}" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -110,7 +113,7 @@ jobs:
         with:
           api-level: ${{ steps.tv.outputs.api }}
           target: ${{ steps.tv.outputs.target }}
-          arch: x86_64
+          arch: ${{ steps.tv.outputs.arch }}
           disable-animations: true
           script: |
             adb shell pm list features | grep -q android.software.leanback
