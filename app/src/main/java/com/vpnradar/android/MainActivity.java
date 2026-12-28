@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
         gap(root, 20);
         note = text(root, "Настрой Амстердам и передай открытый ключ для активации или импортируй готовый .conf.", 14, MUTED, false);
         gap(root, 24);
-        text(root, "VPN Radar 0.1.1 • персональная тестовая версия", 12, MUTED, false);
+        text(root, "VPN Radar 0.1.2 • Android TV", 12, MUTED, false);
         render();
     }
 
