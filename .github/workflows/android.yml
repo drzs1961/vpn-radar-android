@@ -23,19 +23,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Test server device policy
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server -v
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify APK signature and checksum
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/VPN-Radar-0.1.1-Personal-debug.apk
-          (cd dist && sha256sum VPN-Radar-0.1.1-Personal-debug.apk > SHA256SUMS.txt)
+          cp "$APK" dist/VPN-Radar-0.1.5-TV-debug.apk
+          (cd dist && sha256sum VPN-Radar-0.1.5-TV-debug.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: VPN-Radar-0.1.1-Personal-debug
+          name: VPN-Radar-0.1.5-TV-debug
           path: dist/
           if-no-files-found: error
+      - name: Compile internal developer build (not distributed)
+        run: gradle --no-daemon -PdeveloperTools=true :app:assembleDebug
   smoke:
     needs: build
     runs-on: ubuntu-24.04
@@ -43,7 +47,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VPN-Radar-0.1.1-Personal-debug
+          name: VPN-Radar-0.1.5-TV-debug
           path: dist
       - name: Enable KVM
         run: |
@@ -57,26 +61,96 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb install dist/VPN-Radar-0.1.1-Personal-debug.apk
-            adb shell am start -W -n com.vpnradar.android/.MainActivity
+            adb install dist/VPN-Radar-0.1.5-TV-debug.apk
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
+            adb shell wm size 1080x1920
+            adb shell wm density 420
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell pidof com.vpnradar.android
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/vpn-radar.xml
             grep -q 'VPN выключен' /tmp/vpn-radar.xml
+            grep -q 'Статус подписки не подтверждён' /tmp/vpn-radar.xml
+            grep -q 'Посмотреть тарифы' /tmp/vpn-radar.xml
+            grep -q 'Мои устройства' /tmp/vpn-radar.xml
+            if grep -q 'class="android.widget.ScrollView"' /tmp/vpn-radar.xml; then exit 1; fi
+            if grep -q 'Импорт конфигурации' /tmp/vpn-radar.xml; then exit 1; fi
             grep -q 'Нет сохранённого профиля' /tmp/vpn-radar.xml
-            grep -q 'Настроить Амстердам' /tmp/vpn-radar.xml
-            python3 -c 'import re, xml.etree.ElementTree as ET; el=next(n for n in ET.parse("/tmp/vpn-radar.xml").iter("node") if n.get("text")=="Настроить Амстердам"); x1,y1,x2,y2=map(int,re.findall(r"\d+",el.get("bounds"))); print((x1+x2)//2,(y1+y2)//2)' > /tmp/activation-tap
+            if grep -Eq 'Настроить Амстердам|Удалить профиль|Инструменты разработчика' /tmp/vpn-radar.xml; then exit 1; fi
+            grep -q 'Подключить' /tmp/vpn-radar.xml
+            python3 -c 'import re, xml.etree.ElementTree as ET; el=next(n for n in ET.parse("/tmp/vpn-radar.xml").iter("node") if n.get("text")=="Подключить"); x1,y1,x2,y2=map(int,re.findall(r"\d+",el.get("bounds"))); print((x1+x2)//2,(y1+y2)//2)' > /tmp/activation-tap
             adb shell input tap $(cat /tmp/activation-tap)
             sleep 3
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/personal.xml
             grep -q 'Ключ активации (открытый)' /tmp/personal.xml
-            python3 -c 'import re, xml.etree.ElementTree as ET; print(next(re.search(r"[A-Za-z0-9+/]{43}=", n.get("text","")).group() for n in ET.parse("/tmp/personal.xml").iter("node") if "Ключ активации (открытый)" in n.get("text","")))' > /tmp/public-key
+            python3 -c 'import re, xml.etree.ElementTree as ET; el=next(n for n in ET.parse("/tmp/personal.xml").iter("node") if "Ключ активации (открытый)" in n.get("text","")); x1,y1,x2,y2=map(int,re.findall(r"\d+",el.get("bounds"))); print((x1+x2)//2,(y1+y2)//2)' > /tmp/key-tap
+            adb shell input tap $(cat /tmp/key-tap)
+            sleep 2
+            adb shell uiautomator dump /sdcard/vpn-radar.xml
+            adb pull /sdcard/vpn-radar.xml /tmp/key.xml
+            python3 -c 'import re, xml.etree.ElementTree as ET; print(next(m.group() for n in ET.parse("/tmp/key.xml").iter("node") if (m:=re.search(r"[A-Za-z0-9+/]{43}=", n.get("text","")))))' > /tmp/public-key
             adb shell am force-stop com.vpnradar.android
             adb shell am start -W -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/restart.xml
-            grep -Fq "$(cat /tmp/public-key)" /tmp/restart.xml
             grep -q 'VPN выключен' /tmp/restart.xml
+            python3 -c 'import re, xml.etree.ElementTree as ET; el=next(n for n in ET.parse("/tmp/restart.xml").iter("node") if "Ключ активации (открытый)" in n.get("text","")); x1,y1,x2,y2=map(int,re.findall(r"\d+",el.get("bounds"))); print((x1+x2)//2,(y1+y2)//2)' > /tmp/key-tap
+            adb shell input tap $(cat /tmp/key-tap)
+            sleep 2
+            adb shell uiautomator dump /sdcard/vpn-radar.xml
+            adb pull /sdcard/vpn-radar.xml /tmp/restart-key.xml
+            grep -Fq "$(cat /tmp/public-key)" /tmp/restart-key.xml
+  tv-launcher:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPN-Radar-0.1.5-TV-debug
+          path: dist
+      - name: Choose an available TV image
+        id: tv
+        run: |
+          sdkmanager_bin=$(find "$ANDROID_HOME/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)
+          test -x "$sdkmanager_bin"
+          "$sdkmanager_bin" --list > /tmp/sdk-packages.txt
+          grep -Eo 'system-images;android-(30|31|32|33|34|35);(android-tv|google-tv);x86(_64)?' /tmp/sdk-packages.txt | sort -uVr > /tmp/tv-images.txt
+          read -r image < /tmp/tv-images.txt
+          test -n "$image"
+          IFS=';' read -r _ platform target arch <<< "$image"
+          echo "api=${platform#android-}" >> "$GITHUB_OUTPUT"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ steps.tv.outputs.api }}
+          target: ${{ steps.tv.outputs.target }}
+          arch: ${{ steps.tv.outputs.arch }}
+          disable-animations: true
+          script: |
+            adb shell pm list features | grep -q android.software.leanback
+            adb shell wm size 1280x720
+            adb shell wm density 160
+            adb install dist/VPN-Radar-0.1.5-TV-debug.apk
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n com.vpnradar.android/.MainActivity
+            sleep 4
+            adb shell pidof com.vpnradar.android
+            adb shell uiautomator dump /sdcard/vpn-radar-tv.xml
+            adb pull /sdcard/vpn-radar-tv.xml /tmp/vpn-radar-tv.xml
+            grep -q 'VPN выключен' /tmp/vpn-radar-tv.xml
+            grep -q 'Подключить' /tmp/vpn-radar-tv.xml
+            if grep -Eq 'Настроить Амстердам|Удалить профиль|Инструменты разработчика' /tmp/vpn-radar-tv.xml; then exit 1; fi
+            if grep -q 'Импорт конфигурации' /tmp/vpn-radar-tv.xml; then exit 1; fi
+            grep -q 'Мои устройства' /tmp/vpn-radar-tv.xml
+            grep -q 'Статус подписки не подтверждён' /tmp/vpn-radar-tv.xml

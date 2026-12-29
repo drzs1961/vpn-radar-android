@@ -1,0 +1,27 @@
+import sqlite3
+import unittest
+from device_policy import initialize, register, list_devices, remove_after_peer_revocation
+class Quotas(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        initialize(self.db)
+    def tearDown(self):
+        self.db.close()
+    def test_limit_and_release(self):
+        self.assertTrue(register(self.db, 'a', 'phone', 'mobile', 2))
+        self.assertFalse(register(self.db, 'a', 'phone2', 'mobile', 3))
+        self.assertTrue(register(self.db, 'a', 'tv', 'tv', 2))
+        self.assertFalse(register(self.db, 'a', 'tv2', 'tv', 2))
+        self.assertTrue(register(self.db, 'a', 'tv', 'tv', 2))
+        self.assertTrue(remove_after_peer_revocation(self.db, 'a', 'tv'))
+        self.assertTrue(register(self.db, 'a', 'tv2', 'tv', 2))
+    def test_five_slots(self):
+        for i in range(3):
+            self.assertTrue(register(self.db, 'a', str(i), 'mobile', 5))
+        self.assertFalse(register(self.db, 'a', '3', 'mobile', 5))
+        self.assertTrue(register(self.db, 'a', '3', 'tv', 5))
+        self.assertTrue(register(self.db, 'a', '4', 'tv', 5))
+        self.assertFalse(register(self.db, 'a', '5', 'tv', 5))
+        self.assertEqual(len(list_devices(self.db,'a')), 5)
+        self.assertEqual(list_devices(self.db,'b'), [])
+if __name__ == '__main__': unittest.main()

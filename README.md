@@ -1,4 +1,4 @@
-# VPN Radar • Android 0.1.1
+# VPN Radar • Android 0.1.2
 
 Персональная тестовая версия Android-клиента для **собственного WireGuard-сервера**. Использует официальную библиотеку [WireGuard](https://www.wireguard.com/embedding/), не имитирует VPN.
 
@@ -7,6 +7,11 @@
 - Нажмите «Настроить Амстердам», передайте отображённый **открытый** ключ администратору. Администратор проверяет соответствие открытого ключа сервера и регистрирует ключ устройства в WireGuard, выделяя `10.77.0.2/32, fd77:77:77::2/128`. Этот тестовый профиль рассчитан на одно устройство; не активируйте одновременно два устройства на одном адресе.
 - Только после регистрации ключа нажмите «Подключить». Состояние туннеля не подтверждает handshake. Удаление профиля требует повторной активации. Импорт .conf по-прежнему доступен.
 - Закрытого ключа клиента, паролей и готового общего секрета в APK или репозитории нет.
+
+## Android TV
+- VPN Radar отображается в меню приложений Android TV / Google TV через `LEANBACK_LAUNCHER`, с баннером 320 × 180 px и обычной иконкой. Сенсорный экран не требуется.
+- На обычном Android сохраняется стандартный запуск. Версия 0.1.2 сохраняет тот же идентификатор приложения; при несовпадении отладочной подписи требуется удалить старую версию (это удаляет сохранённый профиль).
+- Проверка CI включает разрешение и запуск обоих launcher intents и отдельный запуск на образе Android TV.
 
 ## Возможности
 - Импорт клиентского профиля WireGuard (.conf) через системный выбор файла.
@@ -25,7 +30,7 @@ gradle :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
-В GitHub Actions на каждый push в main, PR или ручной запуск выполняются тесты, lint, сборка и проверка подписи, затем установка, проверка стартового экрана, генерации открытого ключа и его сохранения после перезапуска на эмуляторе API 34. APK и SHA-256 находятся в артефакте **VPN-Radar-0.1.1-Personal-debug** успешного запуска.
+В GitHub Actions на каждый push в main, PR или ручной запуск выполняются тесты, lint, сборка и проверка подписи, затем установка, проверка стартового экрана, генерации открытого ключа и его сохранения после перезапуска на эмуляторе API 34. APK и SHA-256 находятся в артефакте **VPN-Radar-0.1.2-TV-debug** успешного запуска.
 
 ## Проверка на Android
 1. Установить debug APK на тестовое устройство. Для adb: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
@@ -39,3 +44,56 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 Не публикуйте рабочие приватные ключи, конфигурации и пароли в Git. Debug APK подписывается отладочным ключом и предназначен для ручного тестирования. Для стабильных обновлений нужна постоянная отдельная release-подпись.
 
 Сервер: [инструкция и бюджет](docs/SERVER.md).
+
+## 0.1.3 adaptive test build (unmerged)
+
+- Uses the existing WireGuard backend and encrypted local configuration. TV identification uses
+  Android UI mode and feature flags; two-column layout at 720 dp, single column otherwise.
+  Device model is taken from Android Build metadata. TV buttons have large touch/focus targets.
+- A 4 × 4 physical-pixel in-app indicator is hidden for user-off, muted amber while starting,
+  muted green for recent authenticated peer traffic/handshake plus an available underlying
+  network, muted red when unconfirmed/lost. This is not a DNS/public-IP leak test; idle peers
+  without keepalive may show unconfirmed. No system-wide overlay permission is requested.
+- Periodic monitor runs while the process survives. WireGuard handles roaming and handshakes;
+  restart of a down tunnel is attempted only with consent and app in foreground, backoff
+  limited to 60 s. No deliberate TUN teardown on stale handshake. No guaranteed kill switch
+  or restart after force-stop/reboot; use Android VPN controls where supported.
+- Traffic counters display actual recent WireGuard bytes per second, not available bandwidth.
+- Device/plan screen shows this device and agreed CAD pricing (2/3/4/5 slots: 4.99/6.74/8.48/10.98;
+  phones: 1/1/2/3). No payment or cross-device activation occurs. A real authenticated account
+  service, payment validation, unique WireGuard addresses per device, and peer revocation
+  are required before selling access; the old personal configuration is single-device test only.
+- `server/device_policy.py` is a tested SQLite quota primitive for future authenticated
+  server integration; it is not deployed, does not authenticate users or verify payments,
+  and must not be exposed as an API without those layers.
+
+## 0.1.4 — developer-only import
+The default debug APK and release builds do not show or accept the .conf import action.
+For internal development only: `gradle -PdeveloperTools=true :app:assembleDebug`.
+The internal debug variant uses package ID `com.vpnradar.android.developer` and is
+not uploaded as a public artifact. The commercial user flow still needs server provisioning.
+
+### 0.1.4 — home layout and subscription
+- More saturated navy, blue and turquoise palette; connection corner indicator remains muted.
+- Handset home has no scroll container. In portrait the connection section targets 65% of the
+  usable window height (excluding insets and outer padding); in landscape it uses 65% of the
+  content width. The server and device controls remain on the home screen with compact buttons;
+  the height may shrink on short displays to keep controls visible. The full public key and
+  long status messages are accessible by tapping their compact lines. TV and tablets retain
+  their adaptive layout.
+- Paid and trial entitlements display a compact expiry date. Missing or expired entitlements
+  display an amber notice and action. Unknown account status is explicitly distinguished from
+  unpaid status. The default is unknown, with a plan preview only; real billing, server-supplied
+  entitlements and subscription enforcement are not implemented. No artificial expiry is used.
+
+
+## 0.1.5 — профиль в меню разработчика
+- На пользовательском экране нет кнопок ручной настройки, удаления и импорта профиля.
+- При первом нажатии «Подключить» создаётся локальный персональный профиль, затем появляется
+  доступная на телефоне и TV ссылка на открытый ключ. После ручной регистрации ключа на сервере
+  повторное нажатие подключает VPN. Существующий профиль сохраняется.
+- Внутренний debug-вариант с `-PdeveloperTools=true` имеет отдельный пакет и меню
+  «Инструменты разработчика» с настройкой Амстердама, импортом .conf и удалением профиля.
+  Меню недоступно при активном туннеле.
+- Это тестовая активация; автоматическая регистрация на сервере, уникальные адреса
+  для нескольких устройств и биллинг ещё не реализованы.
