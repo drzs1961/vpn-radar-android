@@ -66,3 +66,22 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 - `server/device_policy.py` is a tested SQLite quota primitive for future authenticated
   server integration; it is not deployed, does not authenticate users or verify payments,
   and must not be exposed as an API without those layers.
+
+## 0.1.4 — developer-only import
+The default debug APK and release builds do not show or accept the .conf import action.
+For internal development only: `gradle -PdeveloperTools=true :app:assembleDebug`.
+The internal debug variant uses package ID `com.vpnradar.android.developer` and is
+not uploaded as a public artifact. The commercial user flow still needs server provisioning.
+
+### 0.1.4 — home layout and subscription
+- More saturated navy, blue and turquoise palette; connection corner indicator remains muted.
+- Handset home has no scroll container. In portrait the connection section targets 65% of the
+  usable window height (excluding insets and outer padding); in landscape it uses 65% of the
+  content width. The server and device controls remain on the home screen with compact buttons;
+  the height may shrink on short displays to keep controls visible. The full public key and
+  long status messages are accessible by tapping their compact lines. TV and tablets retain
+  their adaptive layout.
+- Paid and trial entitlements display a compact expiry date. Missing or expired entitlements
+  display an amber notice and action. Unknown account status is explicitly distinguished from
+  unpaid status. The default is unknown, with a plan preview only; real billing, server-supplied
+  entitlements and subscription enforcement are not implemented. No artificial expiry is used.

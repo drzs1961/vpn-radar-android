@@ -21,18 +21,27 @@ import android.content.res.Configuration;
 import android.os.Build;
 import android.app.UiModeManager;
 import java.util.Locale;
+import java.util.Date;
+import java.text.DateFormat;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.InputStream;
 
 public final class MainActivity extends Activity {
-    private static final int BG = 0xff0c151c, CARD = 0xff172832, GREEN = 0xff89d2b2, WHITE = 0xffedf5f5, MUTED = 0xffa3b8c2;
+    private static final int BG = 0xff0a1728, CARD = 0xff142b43, GREEN = 0xff32ddb5,
+            WHITE = 0xfff1f8ff, MUTED = 0xffa9c3da, SECONDARY = 0xff234562,
+            AMBER = 0xfff6c16d, AMBER_BG = 0xff382e27;
     private static final int PICK_PROFILE = 100, VPN_PERMISSION = 101;
     private RadarVpn vpn;
     private TextView status, profile, note, dot, activationKey, traffic, deviceStatus;
     private View cornerDot;
-    private boolean tv, wide;
+    private boolean tv, wide, phone, compact;
+    private TextView subscriptionLine;
+    private Button subscriptionAction;
+    private LinearLayout subscriptionBox;
+    // Until an authenticated account service supplies the entitlement, the status is unknown.
+    private SubscriptionStatus subscription = SubscriptionStatus.unknown();
     private int margin;
     private String deviceType, deviceModel;
     private Button toggle, importButton, clearButton, personalButton;
@@ -52,8 +61,10 @@ public final class MainActivity extends Activity {
         tv = (modes != null && modes.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION)
                 || getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)
                 || getPackageManager().hasSystemFeature("android.hardware.type.television");
-        wide = configuration.screenWidthDp >= 720;
-        margin = tv ? 36 : 20;
+        phone = !tv && configuration.smallestScreenWidthDp < 600;
+        wide = configuration.screenWidthDp >= 720 || (phone && configuration.orientation == Configuration.ORIENTATION_LANDSCAPE);
+        compact = phone && configuration.screenHeightDp < 650;
+        margin = tv ? 36 : compact ? 12 : 20;
         deviceType = tv ? "Android TV" : configuration.smallestScreenWidthDp >= 600 ? "Планшет Android" : "Android";
         deviceModel = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         FrameLayout screen = new FrameLayout(this);
@@ -62,11 +73,14 @@ public final class MainActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
-        screen.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        if (!phone) screen.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(margin), dp(tv ? 24 : 20), dp(margin), dp(24));
-        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
+        int top = tv ? 24 : compact ? 8 : 16;
+        int bottom = compact ? 8 : 16;
+        root.setPadding(dp(margin), dp(top), dp(margin), dp(bottom));
+        if (phone) screen.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        else scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         cornerDot = new View(this);
         FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(4, 4, Gravity.TOP | Gravity.RIGHT);
         dotParams.topMargin = dp(12);
@@ -76,34 +90,51 @@ public final class MainActivity extends Activity {
         cornerDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         setContentView(screen);
         screen.setOnApplyWindowInsetsListener((v, insets) -> {
-            root.setPadding(dp(margin) + insets.getSystemWindowInsetLeft(), dp(tv ? 24 : 20) + insets.getSystemWindowInsetTop(),
-                         dp(margin) + insets.getSystemWindowInsetRight(), dp(24) + insets.getSystemWindowInsetBottom());
+            root.setPadding(dp(margin) + insets.getSystemWindowInsetLeft(), dp(top) + insets.getSystemWindowInsetTop(),
+                         dp(margin) + insets.getSystemWindowInsetRight(), dp(bottom) + insets.getSystemWindowInsetBottom());
             dotParams.topMargin = dp(12) + insets.getSystemWindowInsetTop();
             dotParams.rightMargin = dp(12) + insets.getSystemWindowInsetRight();
             cornerDot.setLayoutParams(dotParams);
             return insets;
         });
-        text(root, "VPN Radar", tv ? 32 : 29, WHITE, true);
-        text(root, deviceType + "  •  WireGuard", 14, MUTED, false);
-        gap(root, 18);
+        text(root, "VPN Radar", tv ? 32 : compact ? 22 : 29, WHITE, true);
+        if (!compact || !wide) text(root, deviceType + "  •  WireGuard", compact ? 12 : 14, GREEN, false);
+        gap(root, compact ? 6 : 12);
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        root.addView(columns, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(columns, phone ? new LinearLayout.LayoutParams(-1, 0, 1f) : new LinearLayout.LayoutParams(-1, -2));
         LinearLayout state = new LinearLayout(this);
         state.setOrientation(LinearLayout.VERTICAL);
-        state.setGravity(Gravity.CENTER_HORIZONTAL);
-        state.setPadding(dp(20), dp(tv ? 26 : 20), dp(20), dp(20));
+        state.setGravity(phone ? Gravity.CENTER : Gravity.CENTER_HORIZONTAL);
+        int cardPadding = compact ? 8 : 20;
+        state.setPadding(dp(cardPadding), dp(tv ? 26 : cardPadding), dp(cardPadding), dp(cardPadding));
         state.setBackground(rounded(CARD, 24));
-        columns.addView(state, wide ? new LinearLayout.LayoutParams(0, -2, 1f) : new LinearLayout.LayoutParams(-1, -2));
-        dot = text(state, "○", tv ? 90 : 60, MUTED, true);
+        LinearLayout.LayoutParams stateParams = phone
+                ? (wide ? new LinearLayout.LayoutParams(0, -1, 65f) : new LinearLayout.LayoutParams(-1, 0))
+                : (wide ? new LinearLayout.LayoutParams(0, -2, 1f) : new LinearLayout.LayoutParams(-1, -2));
+        columns.addView(state, stateParams);
+        if (phone && !wide) {
+            // 65% of the usable window, not of the content below the header.
+            root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> {
+                int usable = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
+                if (usable <= 0) return;
+                int height = Math.min(Math.round(usable * .65f), Math.max(dp(180), usable - dp(compact ? 178 : 204)));
+                if (stateParams.height != height) {
+                    stateParams.height = height;
+                    state.setLayoutParams(stateParams);
+                }
+            });
+        }
+        dot = text(state, "○", tv ? 90 : compact ? (wide ? 33 : 44) : phone ? 88 : 60, MUTED, true);
         dot.setGravity(Gravity.CENTER);
-        status = text(state, "Проверка…", 24, WHITE, true);
+        status = text(state, "Проверка…", compact ? 18 : 24, WHITE, true);
         status.setGravity(Gravity.CENTER);
-        gap(state, 8);
-        traffic = text(state, "↓ —     ↑ —", 16, MUTED, false);
+        gap(state, compact ? 2 : 8);
+        traffic = text(state, "↓ —     ↑ —", compact ? 13 : 16, MUTED, false);
         traffic.setGravity(Gravity.CENTER);
-        gap(state, 14);
+        gap(state, compact ? 5 : 14);
         toggle = button(state, "Подключить", GREEN, BG);
+        if (phone) { toggle.setTextSize(compact ? 15 : 18); toggle.setMinHeight(dp(compact ? 44 : 52)); }
         toggle.setOnClickListener(v -> {
             if (busy || !stateKnown) return;
             if (up || vpn.health != ConnectionHealth.State.OFF) job(() -> vpn.disconnect(), "Туннель выключен.");
@@ -117,71 +148,155 @@ public final class MainActivity extends Activity {
                 } else connect();
             }
         });
+        gap(state, compact ? 4 : 12);
+        subscriptionBox = new LinearLayout(this);
+        subscriptionBox.setOrientation(LinearLayout.VERTICAL);
+        subscriptionBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        subscriptionBox.setPadding(dp(8), dp(compact ? 2 : 6), dp(8), dp(compact ? 2 : 6));
+        state.addView(subscriptionBox, new LinearLayout.LayoutParams(-1, -2));
+        subscriptionLine = text(subscriptionBox, "", compact ? 12 : 14, AMBER, false);
+        subscriptionLine.setGravity(Gravity.CENTER);
+        subscriptionAction = button(subscriptionBox, "Посмотреть тарифы", AMBER, BG);
+        subscriptionAction.setMinHeight(dp(compact ? 34 : 44));
+        subscriptionAction.setMinimumHeight(0);
+        subscriptionAction.setOnClickListener(v -> showPlans());
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams rightParams = wide ? new LinearLayout.LayoutParams(0, -2, 1.15f) : new LinearLayout.LayoutParams(-1, -2);
         if (wide) rightParams.leftMargin = dp(20); else rightParams.topMargin = dp(18);
+        if (phone) {
+            rightParams = wide ? new LinearLayout.LayoutParams(0, -1, 35f) : new LinearLayout.LayoutParams(-1, 0, 1f);
+            if (wide) rightParams.leftMargin = dp(10); else rightParams.topMargin = dp(4);
+            right.setGravity(Gravity.CENTER_VERTICAL);
+        }
         columns.addView(right, rightParams);
-        text(right, "Сервер", 18, WHITE, true);
-        profile = text(right, "Загрузка профиля…", 15, MUTED, false);
-        gap(right, 12);
-        personalButton = button(right, "Настроить Амстердам", GREEN, BG);
+        if (!phone) text(right, "Сервер", 18, WHITE, true);
+        profile = text(right, "Загрузка профиля…", phone ? 12 : 15, MUTED, false);
+        if (phone) compactLine(profile);
+        gap(right, phone ? 3 : 12);
+        LinearLayout profileActions = right;
+        if (phone) {
+            profileActions = new LinearLayout(this);
+            profileActions.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            right.addView(profileActions, new LinearLayout.LayoutParams(-1, -2));
+        }
+        personalButton = button(profileActions, "Настроить Амстердам", SECONDARY, WHITE);
         personalButton.setOnClickListener(v -> job(() -> {
             if (vpn.isUp() || vpn.store.load() != null)
                 throw new IllegalStateException("Profile already exists");
             vpn.store.savePersonal(PersonalProfiles.create());
         }, "Профиль создан. Передай открытый ключ администратору для активации."));
-        activationKey = text(right, "", 16, WHITE, false);
+        activationKey = text(right, "", phone ? 12 : 16, WHITE, false);
         activationKey.setVisibility(View.GONE);
-        gap(right, 10);
-        importButton = button(right, "Импорт конфигурации .conf", CARD, WHITE);
-        importButton.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("*/*");
-            busy = true; render();
-            startActivityForResult(i, PICK_PROFILE);
-        });
-        gap(right, 10);
-        clearButton = button(right, "Удалить профиль", CARD, MUTED);
+        if (phone) {
+            compactLine(activationKey);
+            activationKey.setFocusable(true);
+            activationKey.setOnClickListener(v -> {
+                if (publicKey != null) new AlertDialog.Builder(this).setTitle("Ключ активации (открытый)")
+                    .setMessage(publicKey + "\nПередай этот ключ один раз администратору.")
+                    .setPositiveButton("Копировать", (d,w) -> {
+                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WireGuard public key", publicKey));
+                    }).setNegativeButton("Закрыть", null).show();
+            });
+        }
+        if (!phone) gap(right, 10);
+        if (BuildConfig.DEVELOPER_TOOLS) {
+            importButton = button(profileActions, "Импорт конфигурации .conf", CARD, WHITE);
+            importButton.setOnClickListener(v -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                busy = true; render();
+                startActivityForResult(i, PICK_PROFILE);
+            });
+            if (!phone) gap(right, 10);
+        }
+        clearButton = button(profileActions, "Удалить профиль", SECONDARY, WHITE);
+        if (phone && !wide) {
+            for (int i = 0; i < profileActions.getChildCount(); i++) {
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
+                if (i > 0) params.leftMargin = dp(6);
+                profileActions.getChildAt(i).setLayoutParams(params);
+            }
+        }
         clearButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Удалить профиль?").setMessage("Для подключения понадобится повторная активация или новый конфигурационный файл.")
+            .setTitle("Удалить профиль?").setMessage("Для подключения понадобится повторная активация.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Удалить", (d,w) -> job(() -> {
                 if (vpn.isUp()) vpn.disconnect();
                 vpn.store.clear();
             }, "Профиль удалён.")).show());
-        gap(right, 20);
-        note = text(right, "Настрой Амстердам и передай открытый ключ для активации или импортируй готовый .conf.", 14, MUTED, false);
-        gap(right, 16);
-        Button devices = button(right, "Мои устройства", CARD, WHITE);
+        gap(right, phone ? 3 : 20);
+        note = text(right, BuildConfig.DEVELOPER_TOOLS ? "Настрой Амстердам или импортируй готовый .conf." : "Настрой Амстердам и передай открытый ключ для активации.", phone ? 11 : 14, MUTED, false);
+        if (phone) {
+            compactLine(note);
+            note.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(note.getText()).setPositiveButton("Закрыть", null).show());
+        }
+        gap(right, phone ? 3 : 16);
+        Button devices = button(right, "Мои устройства", SECONDARY, WHITE);
         devices.setOnClickListener(v -> showDevices());
-        deviceStatus = text(right, deviceModel + " • текущее устройство", 13, MUTED, false);
-        gap(root, 14);
-        text(root, "VPN Radar 0.1.3 • тестовая версия", 12, MUTED, false);
+        deviceStatus = text(right, deviceModel + " • текущее устройство", phone ? 10 : 13, MUTED, false);
+        if (phone) { compactLine(deviceStatus); if (compact) deviceStatus.setVisibility(View.GONE); }
+        else {
+            gap(root, 14);
+            text(root, "VPN Radar " + BuildConfig.VERSION_NAME + " • тестовая версия", 12, MUTED, false);
+        }
         render();
     }
 
+    private void compactLine(TextView view) {
+        view.setSingleLine(true);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    }
+
+    private void renderSubscription() {
+        SubscriptionStatus.Kind kind = subscription.stateAt(System.currentTimeMillis());
+        boolean valid = kind == SubscriptionStatus.Kind.PAID || kind == SubscriptionStatus.Kind.TRIAL;
+        String date = subscription.endEpochMillis() > 0
+            ? DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("ru-RU"))
+                .format(new Date(subscription.endEpochMillis())) : "";
+        String label;
+        switch (kind) {
+            case PAID: label = "Подписка до " + date; break;
+            case TRIAL: label = "Пробный период до " + date; break;
+            case EXPIRED: label = "Срок действия истёк " + date; break;
+            case NONE: label = "Подписка не оформлена"; break;
+            default: label = "Статус подписки не подтверждён";
+        }
+        subscriptionLine.setText(label);
+        subscriptionLine.setTextColor(valid ? MUTED : AMBER);
+        subscriptionLine.setTextSize(tv ? 14 : compact ? 11 : valid ? 12 : 14);
+        subscriptionBox.setBackground(valid ? null : rounded(AMBER_BG, 12));
+        subscriptionAction.setText(kind == SubscriptionStatus.Kind.UNKNOWN
+                ? "Посмотреть тарифы" : kind == SubscriptionStatus.Kind.EXPIRED
+                ? "Продлить подписку" : "Оформить подписку");
+        subscriptionAction.setVisibility(valid ? View.GONE : View.VISIBLE);
+    }
+
     private void showDevices() {
+        new AlertDialog.Builder(this)
+                .setTitle("Мои устройства")
+                .setMessage(deviceModel + "\n" + deviceType + " • это устройство\n"
+                    + (up ? "Туннель запущен" : "VPN выключен")
+                    + "\n\nСписок аккаунта пока не синхронизирован. Два места включены в базовый тариф.")
+                .setPositiveButton("Добавить устройство", (d,w) -> showPlans())
+                .setNegativeButton("Закрыть", null).show();
+    }
+
+    private void showPlans() {
         String[] plans = new String[4];
         for (int i = 0; i < plans.length; i++) {
             int slots = i + 2;
             plans[i] = String.format(Locale.US, "%d устройств • до %d телеф. • %.2f CAD/мес.",
                     slots, DevicePlans.phoneLimit(slots), DevicePlans.monthlyCents(slots) / 100.0);
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Мои устройства")
-                .setMessage(deviceModel + "\n" + deviceType + " • это устройство\n"
-                    + (up ? "Туннель запущен" : "VPN выключен")
-                    + "\n\nСписок аккаунта пока не синхронизирован. Два места включены в базовый тариф.")
-                .setPositiveButton("Добавить устройство", (d,w) ->
-                    new AlertDialog.Builder(this).setTitle("Тарифы • предварительный просмотр")
-                        .setItems(plans, (dialog,index) -> new AlertDialog.Builder(this)
-                            .setTitle(plans[index])
-                            .setMessage("Дополнительные места: +35% от базы; пятое +50%. Оплата, регистрация и удалённое отключение пока не подключены.")
-                            .setPositiveButton("Закрыть", null).show())
-                        .setNegativeButton("Назад", null).show())
-                .setNegativeButton("Закрыть", null).show();
+        new AlertDialog.Builder(this).setTitle("Тарифы • предварительный просмотр")
+            .setItems(plans, (dialog,index) -> new AlertDialog.Builder(this)
+                .setTitle(plans[index])
+                .setMessage("Дополнительные места: +35% от базы; пятое +50%. Оплата, регистрация и удалённое отключение пока не подключены.")
+                .setPositiveButton("Закрыть", null).show())
+            .setNegativeButton("Назад", null).show();
     }
     private void showCorner(ConnectionHealth.State state) {
         int color = state == ConnectionHealth.State.CONNECTED ? 0xff75a58a :
@@ -232,7 +347,7 @@ public final class MainActivity extends Activity {
                 up = a; hasProfile = p; stateKnown = k; publicKey = key;
                 render();
                 if (bad) {
-                    profile.setText("Профиль недоступен. Удали его или импортируй заново.");
+                    profile.setText("Профиль недоступен. Удали его и настрой заново.");
                     personalButton.setEnabled(false);
                     personalButton.setAlpha(.45f);
                 }
@@ -241,6 +356,7 @@ public final class MainActivity extends Activity {
     }
     private void render() {
         ConnectionHealth.State health = vpn.health;
+        renderSubscription();
         status.setText(!stateKnown ? "Проверка состояния" :
             health == ConnectionHealth.State.CONNECTED ? "VPN подключён" :
             health == ConnectionHealth.State.CONNECTING ? "Подключение…" :
@@ -252,13 +368,15 @@ public final class MainActivity extends Activity {
         toggle.setText(up || health != ConnectionHealth.State.OFF ? "Отключить" : "Подключить");
         toggle.setEnabled(!busy && stateKnown && (up || hasProfile || health != ConnectionHealth.State.OFF));
         toggle.setAlpha(toggle.isEnabled() ? 1f : .45f);
-        profile.setText(hasProfile ? (publicKey == null ? "Профиль сохранён на устройстве" : "Амстердам • персональный профиль") : "Нет сохранённого профиля");
+        profile.setText((phone ? "Сервер • " : "") + (hasProfile ? (publicKey == null ? "Профиль сохранён на устройстве" : "Амстердам • персональный профиль") : "Нет сохранённого профиля"));
         personalButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF && !hasProfile);
         personalButton.setAlpha(personalButton.isEnabled() ? 1f : .45f);
         activationKey.setVisibility(publicKey == null ? View.GONE : View.VISIBLE);
-        activationKey.setText(publicKey == null ? "" : "Ключ активации (открытый):\n" + publicKey + "\nПередай этот ключ один раз. Подключение возможно после регистрации на сервере.");
-        importButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
-        importButton.setAlpha(importButton.isEnabled() ? 1f : .45f);
+        activationKey.setText(publicKey == null ? "" : phone ? "Ключ активации (открытый) • показать / копировать" : "Ключ активации (открытый):\n" + publicKey + "\nПередай этот ключ один раз. Подключение возможно после регистрации на сервере.");
+        if (importButton != null) {
+            importButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
+            importButton.setAlpha(importButton.isEnabled() ? 1f : .45f);
+        }
         clearButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
         clearButton.setAlpha(clearButton.isEnabled() ? 1f : .45f);
     }
@@ -270,7 +388,7 @@ public final class MainActivity extends Activity {
             busy = false;
             if (result == RESULT_OK) connect();
             else { note.setText("Разрешение VPN не предоставлено."); refresh(); }
-        } else if (request == PICK_PROFILE) {
+        } else if (BuildConfig.DEVELOPER_TOOLS && request == PICK_PROFILE) {
             busy = false;
             if (result != RESULT_OK || data == null || data.getData() == null) { refresh(); return; }
             final android.net.Uri uri = data.getData();
@@ -291,14 +409,14 @@ public final class MainActivity extends Activity {
         parent.addView(t, new LinearLayout.LayoutParams(-1, -2)); return t;
     }
     private Button button(LinearLayout parent, String label, int color, int fg) {
-        Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(tv ? 19 : 15); b.setFocusable(true); b.setPadding(dp(12), dp(8), dp(12), dp(8)); b.setTextColor(fg);
+        Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(tv ? 19 : phone ? 12 : 15); b.setFocusable(true); b.setPadding(dp(phone ? 6 : 12), dp(phone ? 2 : 8), dp(phone ? 6 : 12), dp(phone ? 2 : 8)); b.setTextColor(fg);
         GradientDrawable focused = rounded(color, 16);
         focused.setStroke(dp(3), WHITE);
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused}, focused);
         states.addState(new int[] {}, rounded(color, 16));
         b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff), states, null));
-        b.setMinHeight(dp(tv ? 60 : 52)); parent.addView(b, new LinearLayout.LayoutParams(-1, -2)); return b;
+        b.setMinimumHeight(0); b.setMinHeight(dp(tv ? 60 : phone ? 44 : 52)); parent.addView(b, new LinearLayout.LayoutParams(-1, -2)); return b;
     }
     private void gap(LinearLayout p, int n) { View v = new View(this); p.addView(v, new LinearLayout.LayoutParams(1, dp(n))); }
 }
