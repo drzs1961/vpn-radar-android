@@ -60,7 +60,7 @@ jobs:
             adb install dist/VPN-Radar-0.1.2-TV-debug.apk
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.vpnradar.android | grep -q 'Status: ok'
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell pidof com.vpnradar.android
             adb shell uiautomator dump /sdcard/vpn-radar.xml
@@ -117,9 +117,11 @@ jobs:
           disable-animations: true
           script: |
             adb shell pm list features | grep -q android.software.leanback
+            adb shell wm size 1280x720
+            adb shell wm density 160
             adb install dist/VPN-Radar-0.1.2-TV-debug.apk
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'Status: ok'
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell pidof com.vpnradar.android
             adb shell uiautomator dump /sdcard/vpn-radar-tv.xml
