@@ -44,9 +44,9 @@ public final class MainActivity extends Activity {
     private SubscriptionStatus subscription = SubscriptionStatus.unknown();
     private int margin;
     private String deviceType, deviceModel;
-    private Button toggle, importButton, clearButton, personalButton;
+    private Button toggle, developerButton;
     private String publicKey;
-    private boolean busy, up, hasProfile, stateKnown, refreshing;
+    private boolean busy, up, hasProfile, stateKnown, refreshing, profileInvalid;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         public void run() { if (!busy) refresh(); handler.postDelayed(this, 2500); }
@@ -138,7 +138,9 @@ public final class MainActivity extends Activity {
         toggle.setOnClickListener(v -> {
             if (busy || !stateKnown) return;
             if (up || vpn.health != ConnectionHealth.State.OFF) job(() -> vpn.disconnect(), "Туннель выключен.");
-            else {
+            else if (!hasProfile) {
+                if (!profileInvalid) createPersonalProfile();
+            } else {
                 Intent request = VpnService.prepare(this);
                 if (request != null) {
                     busy = true;
@@ -174,61 +176,17 @@ public final class MainActivity extends Activity {
         profile = text(right, "Загрузка профиля…", phone ? 12 : 15, MUTED, false);
         if (phone) compactLine(profile);
         gap(right, phone ? 3 : 12);
-        LinearLayout profileActions = right;
-        if (phone) {
-            profileActions = new LinearLayout(this);
-            profileActions.setOrientation(wide ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            right.addView(profileActions, new LinearLayout.LayoutParams(-1, -2));
-        }
-        personalButton = button(profileActions, "Настроить Амстердам", SECONDARY, WHITE);
-        personalButton.setOnClickListener(v -> job(() -> {
-            if (vpn.isUp() || vpn.store.load() != null)
-                throw new IllegalStateException("Profile already exists");
-            vpn.store.savePersonal(PersonalProfiles.create());
-        }, "Профиль создан. Передай открытый ключ администратору для активации."));
         activationKey = text(right, "", phone ? 12 : 16, WHITE, false);
         activationKey.setVisibility(View.GONE);
-        if (phone) {
-            compactLine(activationKey);
-            activationKey.setFocusable(true);
-            activationKey.setOnClickListener(v -> {
-                if (publicKey != null) new AlertDialog.Builder(this).setTitle("Ключ активации (открытый)")
-                    .setMessage(publicKey + "\nПередай этот ключ один раз администратору.")
-                    .setPositiveButton("Копировать", (d,w) -> {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WireGuard public key", publicKey));
-                    }).setNegativeButton("Закрыть", null).show();
-            });
-        }
-        if (!phone) gap(right, 10);
+        if (phone) compactLine(activationKey);
+        activationKey.setFocusable(true);
+        activationKey.setOnClickListener(v -> showActivationKey());
         if (BuildConfig.DEVELOPER_TOOLS) {
-            importButton = button(profileActions, "Импорт конфигурации .conf", CARD, WHITE);
-            importButton.setOnClickListener(v -> {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                busy = true; render();
-                startActivityForResult(i, PICK_PROFILE);
-            });
-            if (!phone) gap(right, 10);
+            developerButton = button(right, "Инструменты разработчика", SECONDARY, WHITE);
+            developerButton.setOnClickListener(v -> showDeveloperTools());
         }
-        clearButton = button(profileActions, "Удалить профиль", SECONDARY, WHITE);
-        if (phone && !wide) {
-            for (int i = 0; i < profileActions.getChildCount(); i++) {
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1f);
-                if (i > 0) params.leftMargin = dp(6);
-                profileActions.getChildAt(i).setLayoutParams(params);
-            }
-        }
-        clearButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-            .setTitle("Удалить профиль?").setMessage("Для подключения понадобится повторная активация.")
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Удалить", (d,w) -> job(() -> {
-                if (vpn.isUp()) vpn.disconnect();
-                vpn.store.clear();
-            }, "Профиль удалён.")).show());
         gap(right, phone ? 3 : 20);
-        note = text(right, BuildConfig.DEVELOPER_TOOLS ? "Настрой Амстердам или импортируй готовый .conf." : "Настрой Амстердам и передай открытый ключ для активации.", phone ? 11 : 14, MUTED, false);
+        note = text(right, "Нажми «Подключить» для первичной настройки.", phone ? 11 : 14, MUTED, false);
         if (phone) {
             compactLine(note);
             note.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(note.getText()).setPositiveButton("Закрыть", null).show());
@@ -243,6 +201,61 @@ public final class MainActivity extends Activity {
             text(root, "VPN Radar " + BuildConfig.VERSION_NAME + " • тестовая версия", 12, MUTED, false);
         }
         render();
+    }
+
+    private void createPersonalProfile() {
+        if (busy || !stateKnown || profileInvalid || hasProfile || up
+                || vpn.health != ConnectionHealth.State.OFF) return;
+        job(() -> {
+            if (vpn.isUp() || vpn.store.load() != null)
+                throw new IllegalStateException("Profile already exists");
+            vpn.store.savePersonal(PersonalProfiles.create());
+        }, "Профиль создан. Передай открытый ключ администратору для активации.");
+    }
+
+    private void showActivationKey() {
+        final String key = publicKey;
+        if (key == null) return;
+        new AlertDialog.Builder(this).setTitle("Ключ активации (открытый)")
+            .setMessage(key + "\nПередай этот ключ один раз администратору. После регистрации нажми «Подключить».")
+            .setPositiveButton("Копировать", (d,w) -> {
+                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WireGuard public key", key));
+            }).setNegativeButton("Закрыть", null).show();
+    }
+
+    private void showDeveloperTools() {
+        if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
+                || vpn.health != ConnectionHealth.State.OFF) return;
+        new AlertDialog.Builder(this).setTitle("Инструменты разработчика")
+            .setItems(new String[]{"Настроить Амстердам", "Импорт конфигурации .conf", "Удалить профиль"}, (d, which) -> {
+                if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
+                        || vpn.health != ConnectionHealth.State.OFF) return;
+                if (which == 0) {
+                    if (hasProfile || profileInvalid) {
+                        new AlertDialog.Builder(this).setMessage("Профиль уже существует. Для повторной настройки сначала удали его.")
+                            .setPositiveButton("Закрыть", null).show();
+                    } else createPersonalProfile();
+                } else if (which == 1) {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    busy = true; render();
+                    startActivityForResult(i, PICK_PROFILE);
+                } else {
+                    new AlertDialog.Builder(this).setTitle("Удалить профиль?")
+                        .setMessage("Для подключения понадобится повторная активация.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Удалить", (dialog,w) -> {
+                            if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
+                                    || vpn.health != ConnectionHealth.State.OFF) return;
+                            job(() -> {
+                                if (vpn.isUp()) throw new IllegalStateException("Tunnel active");
+                                vpn.store.clear();
+                            }, "Профиль удалён.");
+                        }).show();
+                }
+            }).setNegativeButton("Закрыть", null).show();
     }
 
     private void compactLine(TextView view) {
@@ -344,13 +357,8 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 refreshing = false;
                 if (isDestroyed() || busy) return;
-                up = a; hasProfile = p; stateKnown = k; publicKey = key;
+                up = a; hasProfile = p; stateKnown = k; publicKey = key; profileInvalid = bad;
                 render();
-                if (bad) {
-                    profile.setText("Профиль недоступен. Удали его и настрой заново.");
-                    personalButton.setEnabled(false);
-                    personalButton.setAlpha(.45f);
-                }
             });
         });
     }
@@ -366,19 +374,18 @@ public final class MainActivity extends Activity {
         dot.setTextColor(health == ConnectionHealth.State.CONNECTED ? GREEN : health == ConnectionHealth.State.LOST ? 0xffb16f72 : MUTED);
         traffic.setText(up ? "↓ " + rate(vpn.rxRate) + "     ↑ " + rate(vpn.txRate) : "↓ —     ↑ —");
         toggle.setText(up || health != ConnectionHealth.State.OFF ? "Отключить" : "Подключить");
-        toggle.setEnabled(!busy && stateKnown && (up || hasProfile || health != ConnectionHealth.State.OFF));
+        toggle.setEnabled(!busy && stateKnown && (up || !profileInvalid || health != ConnectionHealth.State.OFF));
         toggle.setAlpha(toggle.isEnabled() ? 1f : .45f);
-        profile.setText((phone ? "Сервер • " : "") + (hasProfile ? (publicKey == null ? "Профиль сохранён на устройстве" : "Амстердам • персональный профиль") : "Нет сохранённого профиля"));
-        personalButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF && !hasProfile);
-        personalButton.setAlpha(personalButton.isEnabled() ? 1f : .45f);
-        activationKey.setVisibility(publicKey == null ? View.GONE : View.VISIBLE);
-        activationKey.setText(publicKey == null ? "" : phone ? "Ключ активации (открытый) • показать / копировать" : "Ключ активации (открытый):\n" + publicKey + "\nПередай этот ключ один раз. Подключение возможно после регистрации на сервере.");
-        if (importButton != null) {
-            importButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
-            importButton.setAlpha(importButton.isEnabled() ? 1f : .45f);
+        profile.setText((phone ? "Сервер • " : "") + (profileInvalid
+                ? "Профиль недоступен. Обратись к администратору."
+                : hasProfile ? (publicKey == null ? "Профиль сохранён на устройстве" : "Амстердам • персональный профиль")
+                : "Нет сохранённого профиля"));
+        activationKey.setVisibility(publicKey == null || up ? View.GONE : View.VISIBLE);
+        activationKey.setText(publicKey == null ? "" : "Ключ активации (открытый) • показать / копировать");
+        if (developerButton != null) {
+            developerButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
+            developerButton.setAlpha(developerButton.isEnabled() ? 1f : .45f);
         }
-        clearButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
-        clearButton.setAlpha(clearButton.isEnabled() ? 1f : .45f);
     }
     @Override protected void onResume() { super.onResume(); vpn.foreground(true); handler.removeCallbacks(ticker); handler.post(ticker); }
     @Override protected void onPause() { vpn.foreground(false); handler.removeCallbacks(ticker); super.onPause(); }

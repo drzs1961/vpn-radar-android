@@ -1,7 +1,7 @@
 plugins {
     id 'com.android.application'
 }
-// Only explicitly requested internal debug builds expose the developer importer.
+// Only explicitly requested internal debug builds expose the developer profile tools.
 def developerTools = providers.gradleProperty('developerTools').map { it == 'true' }.getOrElse(false)
 android {
     buildFeatures {
@@ -13,8 +13,8 @@ android {
         applicationId 'com.vpnradar.android'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '0.1.4'
+        versionCode 6
+        versionName '0.1.5'
         manifestPlaceholders = [appLabel: 'VPN Radar']
         buildConfigField 'boolean', 'DEVELOPER_TOOLS', 'false'
     }

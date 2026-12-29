@@ -85,3 +85,15 @@ not uploaded as a public artifact. The commercial user flow still needs server p
   display an amber notice and action. Unknown account status is explicitly distinguished from
   unpaid status. The default is unknown, with a plan preview only; real billing, server-supplied
   entitlements and subscription enforcement are not implemented. No artificial expiry is used.
+
+
+## 0.1.5 — профиль в меню разработчика
+- На пользовательском экране нет кнопок ручной настройки, удаления и импорта профиля.
+- При первом нажатии «Подключить» создаётся локальный персональный профиль, затем появляется
+  доступная на телефоне и TV ссылка на открытый ключ. После ручной регистрации ключа на сервере
+  повторное нажатие подключает VPN. Существующий профиль сохраняется.
+- Внутренний debug-вариант с `-PdeveloperTools=true` имеет отдельный пакет и меню
+  «Инструменты разработчика» с настройкой Амстердама, импортом .conf и удалением профиля.
+  Меню недоступно при активном туннеле.
+- Это тестовая активация; автоматическая регистрация на сервере, уникальные адреса
+  для нескольких устройств и биллинг ещё не реализованы.
