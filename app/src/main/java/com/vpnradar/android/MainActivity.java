@@ -115,7 +115,7 @@ public final class MainActivity extends Activity {
         columns.addView(state, stateParams);
         if (phone && !wide) {
             // 65% of the usable window, not of the content below the header.
-            root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,orr,ob) -> {
+            root.addOnLayoutChangeListener((v,l,t,r,bottomBound,ol,ot,orr,ob) -> {
                 int usable = root.getHeight() - root.getPaddingTop() - root.getPaddingBottom();
                 if (usable <= 0) return;
                 int height = Math.min(Math.round(usable * .65f), Math.max(dp(180), usable - dp(compact ? 178 : 204)));
