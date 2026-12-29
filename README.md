@@ -44,3 +44,25 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
 Не публикуйте рабочие приватные ключи, конфигурации и пароли в Git. Debug APK подписывается отладочным ключом и предназначен для ручного тестирования. Для стабильных обновлений нужна постоянная отдельная release-подпись.
 
 Сервер: [инструкция и бюджет](docs/SERVER.md).
+
+## 0.1.3 adaptive test build (unmerged)
+
+- Uses the existing WireGuard backend and encrypted local configuration. TV identification uses
+  Android UI mode and feature flags; two-column layout at 720 dp, single column otherwise.
+  Device model is taken from Android Build metadata. TV buttons have large touch/focus targets.
+- A 4 × 4 physical-pixel in-app indicator is hidden for user-off, muted amber while starting,
+  muted green for recent authenticated peer traffic/handshake plus an available underlying
+  network, muted red when unconfirmed/lost. This is not a DNS/public-IP leak test; idle peers
+  without keepalive may show unconfirmed. No system-wide overlay permission is requested.
+- Periodic monitor runs while the process survives. WireGuard handles roaming and handshakes;
+  restart of a down tunnel is attempted only with consent and app in foreground, backoff
+  limited to 60 s. No deliberate TUN teardown on stale handshake. No guaranteed kill switch
+  or restart after force-stop/reboot; use Android VPN controls where supported.
+- Traffic counters display actual recent WireGuard bytes per second, not available bandwidth.
+- Device/plan screen shows this device and agreed CAD pricing (2/3/4/5 slots: 4.99/6.74/8.48/10.98;
+  phones: 1/1/2/3). No payment or cross-device activation occurs. A real authenticated account
+  service, payment validation, unique WireGuard addresses per device, and peer revocation
+  are required before selling access; the old personal configuration is single-device test only.
+- `server/device_policy.py` is a tested SQLite quota primitive for future authenticated
+  server integration; it is not deployed, does not authenticate users or verify payments,
+  and must not be exposed as an API without those layers.

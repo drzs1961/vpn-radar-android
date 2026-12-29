@@ -23,17 +23,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Test server device policy
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server -v
       - run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
       - name: Verify APK signature and checksum
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/VPN-Radar-0.1.2-TV-debug.apk
-          (cd dist && sha256sum VPN-Radar-0.1.2-TV-debug.apk > SHA256SUMS.txt)
+          cp "$APK" dist/VPN-Radar-0.1.3-TV-debug.apk
+          (cd dist && sha256sum VPN-Radar-0.1.3-TV-debug.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: VPN-Radar-0.1.2-TV-debug
+          name: VPN-Radar-0.1.3-TV-debug
           path: dist/
           if-no-files-found: error
   smoke:
@@ -43,7 +45,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VPN-Radar-0.1.2-TV-debug
+          name: VPN-Radar-0.1.3-TV-debug
           path: dist
       - name: Enable KVM
         run: |
@@ -57,9 +59,11 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb install dist/VPN-Radar-0.1.2-TV-debug.apk
+            adb install dist/VPN-Radar-0.1.3-TV-debug.apk
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
+            adb shell wm size 1080x1920
+            adb shell wm density 280
             adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.vpnradar.android/.MainActivity
             sleep 4
             adb shell pidof com.vpnradar.android
@@ -89,7 +93,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VPN-Radar-0.1.2-TV-debug
+          name: VPN-Radar-0.1.3-TV-debug
           path: dist
       - name: Choose an available TV image
         id: tv
@@ -119,7 +123,7 @@ jobs:
             adb shell pm list features | grep -q android.software.leanback
             adb shell wm size 1280x720
             adb shell wm density 160
-            adb install dist/VPN-Radar-0.1.2-TV-debug.apk
+            adb install dist/VPN-Radar-0.1.3-TV-debug.apk
             adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
             adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n com.vpnradar.android/.MainActivity
             sleep 4
@@ -128,3 +132,4 @@ jobs:
             adb pull /sdcard/vpn-radar-tv.xml /tmp/vpn-radar-tv.xml
             grep -q 'VPN выключен' /tmp/vpn-radar-tv.xml
             grep -q 'Настроить Амстердам' /tmp/vpn-radar-tv.xml
+            grep -q 'Мои устройства' /tmp/vpn-radar-tv.xml
