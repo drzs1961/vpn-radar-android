@@ -7,3 +7,5 @@ local.properties
 *.keystore
 *.conf
 *.key
+*.p12
+*.pfx

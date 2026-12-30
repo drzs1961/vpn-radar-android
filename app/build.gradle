@@ -3,7 +3,24 @@ plugins {
 }
 // Only explicitly requested internal debug builds expose the developer profile tools.
 def developerTools = providers.gradleProperty('developerTools').map { it == 'true' }.getOrElse(false)
+def permanentSigning = providers.gradleProperty('permanentSigning').map { it == 'true' }.getOrElse(false)
+def signingFile = System.getenv('VPN_RADAR_SIGNING_FILE')
+def signingPassword = System.getenv('VPN_RADAR_SIGNING_PASSWORD')
+if (permanentSigning && (!signingFile || !file(signingFile).isFile() || !signingPassword)) {
+    throw new GradleException('Permanent signing requested but signing key or password is missing')
+}
 android {
+    signingConfigs {
+        if (permanentSigning) {
+            permanent {
+                storeFile file(signingFile)
+                storeType 'PKCS12'
+                storePassword signingPassword
+                keyAlias 'vpnradar'
+                keyPassword signingPassword
+            }
+        }
+    }
     buildFeatures {
         buildConfig true
     }
@@ -28,6 +45,7 @@ android {
             }
         }
         release {
+            if (permanentSigning) signingConfig signingConfigs.permanent
             buildConfigField 'boolean', 'DEVELOPER_TOOLS', 'false'
         }
     }
