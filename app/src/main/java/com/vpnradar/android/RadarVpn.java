@@ -22,6 +22,8 @@ final class RadarVpn {
     final ProfileStore store;
     private final Context context;
     private boolean wanted, verified;
+    // These are diagnostic observations, not proof of Internet access or a kill switch.
+    volatile ConnectionHealth.Reason reason = ConnectionHealth.Reason.OFF;
     private int failures;
     private long started, retryAt, lastRx, lastRxAt;
     volatile ConnectionHealth.State health = ConnectionHealth.State.OFF;
@@ -50,13 +52,20 @@ final class RadarVpn {
             throw new IllegalStateException("Tunnel did not start");
         started = SystemClock.elapsedRealtime();
         lastRxAt = 0; lastRx = 0; lastTx = 0; sampled = 0;
+        rxRate = txRate = 0;
+        reason = ConnectionHealth.Reason.WAITING_FOR_PEER;
     }
     void connect() throws Exception {
         wanted = true; verified = false; failures = 0;
         health = ConnectionHealth.State.CONNECTING;
-        try { startTunnel(); }
+        reason = ConnectionHealth.Reason.WAITING_FOR_PEER;
+        try { startTunnel();
+            // Bound even the first automatic attempt if a newly started tunnel immediately drops.
+            retryAt = SystemClock.elapsedRealtime() + ConnectionHealth.retryDelay(failures++);
+        }
         catch (Exception e) {
             health = ConnectionHealth.State.LOST;
+            reason = ConnectionHealth.Reason.BACKEND_ERROR;
             retryAt = SystemClock.elapsedRealtime() + ConnectionHealth.retryDelay(failures++);
             throw e;
         }
@@ -65,6 +74,7 @@ final class RadarVpn {
         wanted = false;
         backend.setState(tunnel, Tunnel.State.DOWN, null);
         health = ConnectionHealth.State.OFF;
+        reason = ConnectionHealth.Reason.OFF;
         rxRate = txRate = 0; failures = 0; verified = false;
     }
     private boolean underlyingNetwork() {
@@ -80,17 +90,31 @@ final class RadarVpn {
         try {
             long now = SystemClock.elapsedRealtime();
             boolean up = isUp();
-            if (!wanted && !up) { health = ConnectionHealth.State.OFF; return; }
+            if (!wanted && !up) {
+                health = ConnectionHealth.State.OFF;
+                reason = ConnectionHealth.Reason.OFF;
+                rxRate = txRate = 0;
+                return;
+            }
             // Never reopen a tunnel after consent has been revoked, or start a new VPN from background.
             if (!up) {
                 rxRate = txRate = 0;
                 health = ConnectionHealth.State.LOST;
-                if (VpnService.prepare(context) != null) return;
-                if (wanted && foreground && now >= retryAt && underlyingNetwork()) {
+                boolean consent = VpnService.prepare(context) == null;
+                boolean network = underlyingNetwork();
+                reason = ConnectionHealth.retryReason(consent, network, foreground);
+                if (ConnectionHealth.canRetry(wanted, consent, network, foreground, now, retryAt)) {
                     health = ConnectionHealth.State.CONNECTING;
-                    try { startTunnel(); failures = 0; verified = false; }
-                    catch (Exception e) { health = ConnectionHealth.State.LOST; }
-                    retryAt = now + ConnectionHealth.retryDelay(failures++);
+                    reason = ConnectionHealth.Reason.WAITING_FOR_PEER;
+                    try { startTunnel(); verified = false; }
+                    catch (Exception e) {
+                        health = ConnectionHealth.State.LOST;
+                        reason = ConnectionHealth.Reason.BACKEND_ERROR;
+                    }
+                    // Do not reset failures just because a TUN was created. Only verified peer
+                    // activity resets backoff, preventing rapid restarts of a failing tunnel.
+                    retryAt = SystemClock.elapsedRealtime() + ConnectionHealth.retryDelay(failures);
+                    failures = Math.min(failures + 1, 5);
                 }
                 return;
             }
@@ -112,11 +136,12 @@ final class RadarVpn {
             }
             boolean network = underlyingNetwork();
             health = ConnectionHealth.assess(wanted, up, peer && network, now - started, verified);
-            if (health == ConnectionHealth.State.CONNECTED) { verified = true; failures = 0; }
+            reason = ConnectionHealth.peerReason(network, peer, health);
+            if (health == ConnectionHealth.State.CONNECTED) { verified = true; failures = 0; retryAt = 0; }
             // WireGuard handles roaming/re-handshakes itself. Do not drop a live TUN on a stale handshake:
             // doing so could expose traffic on the underlying connection.
         } catch (Exception ignored) {
-            if (wanted) health = ConnectionHealth.State.LOST;
+            if (wanted) { health = ConnectionHealth.State.LOST; reason = ConnectionHealth.Reason.BACKEND_ERROR; }
             rxRate = txRate = 0;
         }
     }

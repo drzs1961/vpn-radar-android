@@ -129,6 +129,8 @@ public final class MainActivity extends Activity {
         dot.setGravity(Gravity.CENTER);
         status = text(state, "Проверка…", compact ? 18 : 24, WHITE, true);
         status.setGravity(Gravity.CENTER);
+        status.setFocusable(tv);
+        status.setOnClickListener(v -> showConnectionDetails());
         gap(state, compact ? 2 : 8);
         traffic = text(state, "↓ —     ↑ —", compact ? 13 : 16, MUTED, false);
         traffic.setGravity(Gravity.CENTER);
@@ -319,6 +321,22 @@ public final class MainActivity extends Activity {
         circle.setColor(color);
         cornerDot.setBackground(circle);
         cornerDot.setVisibility(state == ConnectionHealth.State.OFF ? View.INVISIBLE : View.VISIBLE);
+    }
+    private void showConnectionDetails() {
+        String details;
+        switch (vpn.reason) {
+            case OFF: details = "VPN выключен."; break;
+            case WAITING_FOR_PEER: details = "Ожидаем подтверждение от WireGuard-сервера."; break;
+            case PEER_VERIFIED: details = "Получен недавний ответ WireGuard-сервера. Это не проверка доступности всех сайтов."; break;
+            case PEER_UNCONFIRMED: details = "Туннель запущен, но недавний ответ сервера не подтверждён. Проверь интернет и состояние сервера."; break;
+            case NO_NETWORK: details = "Нет доступной исходной сети. Проверь Wi-Fi или Ethernet."; break;
+            case PERMISSION_REQUIRED: details = "Разрешение VPN отсутствует. Отключи и подключи VPN снова, подтвердив системный запрос."; break;
+            case WAITING_FOR_FOREGROUND: details = "Автоматическая попытка восстановления возможна при открытом приложении."; break;
+            case RETRY_PENDING: details = "Ожидаем очередную попытку восстановления подключения."; break;
+            default: details = "Не удалось проверить или запустить туннель. Проверь профиль и сеть.";
+        }
+        new AlertDialog.Builder(this).setTitle("Диагностика подключения")
+                .setMessage(details).setPositiveButton("Закрыть", null).show();
     }
     private String rate(long bytes) {
         return String.format(Locale.US, "%.1f Мбит/с", bytes * 8 / 1000000.0);
