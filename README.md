@@ -59,7 +59,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`.
   limited to 60 s. No deliberate TUN teardown on stale handshake. No guaranteed kill switch
   or restart after force-stop/reboot; use Android VPN controls where supported.
 - Traffic counters display actual recent WireGuard bytes per second, not available bandwidth.
-- Device/plan screen shows this device and agreed CAD pricing (2/3/4/5 slots: 4.99/6.74/8.48/10.98;
+- Device/plan screen shows this device and agreed CAD pricing (2/3/4/5 slots: 2.99/4.04/5.08/6.58;
   phones: 1/1/2/3). No payment or cross-device activation occurs. A real authenticated account
   service, payment validation, unique WireGuard addresses per device, and peer revocation
   are required before selling access; the old personal configuration is single-device test only.

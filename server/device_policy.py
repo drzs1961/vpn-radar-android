@@ -4,7 +4,7 @@ Device type must come from the trusted registration workflow, not a price claim.
 """
 import sqlite3
 
-PLANS = {2: (499, 1), 3: (674, 1), 4: (848, 2), 5: (1098, 3)}
+PLANS = {2: (299, 1), 3: (404, 1), 4: (508, 2), 5: (658, 3)}
 
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS device (

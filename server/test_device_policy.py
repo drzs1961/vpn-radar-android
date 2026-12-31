@@ -1,12 +1,14 @@
 import sqlite3
 import unittest
-from device_policy import initialize, register, list_devices, remove_after_peer_revocation
+from device_policy import PLANS, initialize, register, list_devices, remove_after_peer_revocation
 class Quotas(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')
         initialize(self.db)
     def tearDown(self):
         self.db.close()
+    def test_price_cents(self):
+        self.assertEqual([PLANS[n][0] for n in range(2, 6)], [299, 404, 508, 658])
     def test_limit_and_release(self):
         self.assertTrue(register(self.db, 'a', 'phone', 'mobile', 2))
         self.assertFalse(register(self.db, 'a', 'phone2', 'mobile', 3))

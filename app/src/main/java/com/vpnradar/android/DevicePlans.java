@@ -1,7 +1,7 @@
 package com.vpnradar.android;
 
 final class DevicePlans {
-    static final int BASE_CENTS = 499;
+    static final int BASE_CENTS = 299;
     static final int MAX_SLOTS = 5;
     static int phoneLimit(int slots) {
         switch (slots) {

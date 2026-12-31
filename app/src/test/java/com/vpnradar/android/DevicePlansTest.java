@@ -3,7 +3,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 public class DevicePlansTest {
     @Test public void pricesAndQuotas() {
-        assertArrayEquals(new int[]{499,674,848,1098}, new int[]{
+        assertArrayEquals(new int[]{299,404,508,658}, new int[]{
             DevicePlans.monthlyCents(2), DevicePlans.monthlyCents(3),
             DevicePlans.monthlyCents(4), DevicePlans.monthlyCents(5)});
         assertArrayEquals(new int[]{1,1,2,3},new int[]{
