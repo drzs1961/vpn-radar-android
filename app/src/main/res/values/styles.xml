@@ -8,4 +8,11 @@
         <item name="android:colorAccent">#32DDB5</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <style name="RadarDialogTheme" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FFDF69</item>
+        <item name="android:colorBackground">#142B43</item>
+        <item name="android:textColorPrimary">#F1F8FF</item>
+        <item name="android:textColorSecondary">#A9C3DA</item>
+        <item name="android:colorControlHighlight">#66FFDF69</item>
+    </style>
 </resources>

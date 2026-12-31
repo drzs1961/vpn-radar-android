@@ -34,7 +34,8 @@ public final class MainActivity extends Activity {
             AMBER = 0xfff6c16d, AMBER_BG = 0xff382e27;
     private static final int PICK_PROFILE = 100, VPN_PERMISSION = 101;
     private RadarVpn vpn;
-    private TextView status, profile, note, activationKey, traffic, deviceStatus;
+    private TextView status, profile, note, traffic, deviceStatus;
+    private Button activationKey;
     private RadarView radar;
     private Locale deviceLocale, uiLocale;
     private boolean russian, foreground;
@@ -147,6 +148,7 @@ public final class MainActivity extends Activity {
         status = text(state, tr("Проверка…", "Checking…"), compact ? 18 : 24, WHITE, true);
         status.setGravity(Gravity.CENTER);
         status.setFocusable(tv);
+        if (tv) status.setBackground(focusOnly());
         status.setOnClickListener(v -> showConnectionDetails());
         gap(state, compact ? 2 : 8);
         traffic = text(state, "↓ —     ↑ —", compact ? 13 : 16, MUTED, false);
@@ -161,7 +163,7 @@ public final class MainActivity extends Activity {
                 if (!profileInvalid) createPersonalProfile();
             } else {
                 if (BuildConfig.PARALLEL_TEST) {
-                    new AlertDialog.Builder(this).setTitle(tr("Тестовое подключение", "Test connection"))
+                    dialog().setTitle(tr("Тестовое подключение", "Test connection"))
                         .setMessage(tr("Сначала отключи рабочий VPN Radar и убедись, что администратор зарегистрировал отдельный тестовый профиль. Android поддерживает один активный VPN.", "Disconnect the working VPN Radar first and confirm that the administrator registered a separate test profile. Android supports one active VPN."))
                         .setNegativeButton(tr("Отмена", "Cancel"), null)
                         .setPositiveButton(tr("Профиль зарегистрирован", "Profile registered"), (d, w) -> requestVpnConnection())
@@ -195,11 +197,9 @@ public final class MainActivity extends Activity {
         profile = text(right, tr("Загрузка профиля…", "Loading profile…"), phone ? 12 : 15, MUTED, false);
         if (phone) compactLine(profile);
         gap(right, phone ? 3 : 12);
-        activationKey = text(right, "", phone ? 12 : 16, WHITE, false);
-        activationKey.setVisibility(View.GONE);
-        if (phone) compactLine(activationKey);
-        activationKey.setFocusable(true);
-        activationKey.setOnClickListener(v -> showActivationKey());
+        activationKey = button(right, tr("Код активации", "Activation code"), SECONDARY, WHITE);
+        activationKey.setMinHeight(dp(phone ? 36 : tv ? 60 : 48));
+        activationKey.setOnClickListener(v -> showPairingCode());
         if (BuildConfig.DEVELOPER_TOOLS) {
             developerButton = button(right, tr("Инструменты разработчика", "Developer tools"), SECONDARY, WHITE);
             developerButton.setOnClickListener(v -> showDeveloperTools());
@@ -241,7 +241,57 @@ public final class MainActivity extends Activity {
             if (vpn.isUp() || vpn.store.load() != null)
                 throw new IllegalStateException("Profile already exists");
             vpn.store.savePersonal(PersonalProfiles.create());
-        }, tr("Профиль создан. Передай открытый ключ администратору для активации.", "Profile created. Send the public key to the administrator for activation."));
+        }, tr("Профиль создан. Нажми «Код активации».", "Profile created. Select Activation code."));
+    }
+
+    private void showPairingCode() {
+        if (busy || !stateKnown || up || profileInvalid) return;
+        if (!hasProfile) {
+            createPersonalProfile();
+            return;
+        }
+        final String key = publicKey;
+        if (key == null) return;
+        if (BuildConfig.PAIRING_URL.isEmpty()) {
+            showPairingUnavailable(tr("Сервис коротких кодов ещё не настроен. Для текущего теста доступен открытый ключ.", "Short-code service is not configured yet. The public key is available for this test."));
+            return;
+        }
+        AlertDialog loading = dialog().setTitle(tr("Код активации", "Activation code"))
+            .setMessage(tr("Получаем код…", "Requesting code…"))
+            .setNegativeButton(tr("Отмена", "Cancel"), null).create();
+        loading.show();
+        new Thread(() -> {
+            try {
+                PairingClient.Code code = PairingClient.request(BuildConfig.PAIRING_URL, key);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    LinearLayout layout = new LinearLayout(this);
+                    layout.setOrientation(LinearLayout.VERTICAL);
+                    layout.setPadding(dp(24), dp(12), dp(24), dp(16));
+                    TextView value = text(layout, code.value, 40, GREEN, true);
+                    value.setGravity(Gravity.CENTER);
+                    TextView expiry = text(layout, tr("Действует до ", "Valid until ") + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, uiLocale).format(new Date(code.expires * 1000L)), 16, WHITE, false);
+                    expiry.setGravity(Gravity.CENTER);
+                    text(layout, tr("Подтверди устройство в панели управления. Код сам по себе не даёт доступ к VPN.", "Approve the device in the management panel. The code alone does not grant VPN access."), 14, MUTED, false);
+                    dialog().setTitle(tr("Код активации", "Activation code"))
+                        .setView(layout).setPositiveButton(tr("Закрыть", "Close"), null)
+                        .setNeutralButton(tr("Открытый ключ", "Public key"), (d,w) -> showActivationKey()).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                    loading.dismiss();
+                    showPairingUnavailable(tr("Не удалось получить код. Проверь интернет и сервис активации.", "Could not obtain a code. Check internet and the activation service."));
+                });
+            }
+        }, "pairing-code").start();
+    }
+
+    private void showPairingUnavailable(String reason) {
+        dialog().setTitle(tr("Код активации", "Activation code")).setMessage(reason)
+            .setPositiveButton(tr("Закрыть", "Close"), null)
+            .setNeutralButton(tr("Открытый ключ", "Public key"), (d,w) -> showActivationKey()).show();
     }
 
     private void showActivationKey() {
@@ -486,8 +536,10 @@ public final class MainActivity extends Activity {
                 ? tr("Профиль недоступен. Обратись к администратору.", "Profile unavailable. Contact the administrator.")
                 : hasProfile ? (publicKey == null ? tr("Профиль сохранён на устройстве", "Profile saved on this device") : tr("Амстердам • персональный профиль", "Amsterdam • personal profile"))
                 : tr("Нет сохранённого профиля", "No saved profile")));
-        activationKey.setVisibility(publicKey == null || up ? View.GONE : View.VISIBLE);
-        activationKey.setText(publicKey == null ? "" : tr("Ключ активации (открытый) • показать / копировать", "Activation key (public) • show / copy"));
+        activationKey.setVisibility(View.VISIBLE);
+        activationKey.setEnabled(!busy && stateKnown && !up && !profileInvalid
+                && health == ConnectionHealth.State.OFF && (!hasProfile || publicKey != null));
+        activationKey.setAlpha(activationKey.isEnabled() ? 1f : .45f);
         if (developerButton != null) {
             developerButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
             developerButton.setAlpha(developerButton.isEnabled() ? 1f : .45f);
@@ -534,10 +586,45 @@ public final class MainActivity extends Activity {
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         parent.addView(t, new LinearLayout.LayoutParams(-1, -2)); return t;
     }
+    private android.graphics.drawable.StateListDrawable focusOnly() {
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable highlighted = rounded(0xff244a70, 10);
+        highlighted.setStroke(dp(4), 0xffffdf69);
+        states.addState(new int[]{android.R.attr.state_focused}, highlighted);
+        states.addState(new int[]{}, rounded(Color.TRANSPARENT, 10));
+        return states;
+    }
+
+    private AlertDialog.Builder dialog() {
+        return new AlertDialog.Builder(this, R.style.RadarDialogTheme) {
+            @Override public AlertDialog create() {
+                AlertDialog result = super.create();
+                result.setOnShowListener(d -> {
+                    for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL}) {
+                        Button control = result.getButton(which);
+                        if (control != null) {
+                            control.setTextColor(WHITE);
+                            control.setBackground(focusOnly());
+                            control.setMinHeight(dp(44));
+                        }
+                    }
+                    android.widget.ListView list = result.getListView();
+                    if (list != null) {
+                        GradientDrawable selection = rounded(0xff244a70, 8);
+                        selection.setStroke(dp(4), 0xffffdf69);
+                        list.setSelector(selection);
+                        list.setDrawSelectorOnTop(false);
+                    }
+                });
+                return result;
+            }
+        };
+    }
+
     private Button button(LinearLayout parent, String label, int color, int fg) {
         Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(tv ? 19 : phone ? 12 : 15); b.setFocusable(true); b.setPadding(dp(phone ? 6 : 12), dp(phone ? 2 : 8), dp(phone ? 6 : 12), dp(phone ? 2 : 8)); b.setTextColor(fg);
         GradientDrawable focused = rounded(color, 16);
-        focused.setStroke(dp(3), WHITE);
+        focused.setStroke(dp(tv ? 5 : 3), 0xffffdf69);
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused}, focused);
         states.addState(new int[] {}, rounded(color, 16));
