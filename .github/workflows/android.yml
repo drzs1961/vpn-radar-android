@@ -1,12 +1,12 @@
 name: VPN Radar parallel test APK
 on:
   push:
-    branches: ['testing/0.1.7-parallel']
+    branches: ['testing/0.1.8-parallel']
   workflow_dispatch:
 permissions:
   contents: read
 env:
-  APK_NAME: VPN-Radar-0.1.7-TV-test-signed
+  APK_NAME: VPN-Radar-0.1.8-TV-test-signed
   APP_ID: com.vpnradar.android.test
 jobs:
   build:
@@ -28,7 +28,7 @@ jobs:
       - name: Test server device policy
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server -v
       - name: Check parallel test branch
-        run: test "$GITHUB_REF" = 'refs/heads/testing/0.1.7-parallel'
+        run: test "$GITHUB_REF" = 'refs/heads/testing/0.1.8-parallel'
       - name: Build original-package emulator fixture
         run: |
           gradle --no-daemon :app:assembleDebug

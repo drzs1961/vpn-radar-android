@@ -331,31 +331,76 @@ public final class MainActivity extends Activity {
     }
 
     private void showPlans() {
+        java.util.Currency currency = null;
+        try { currency = java.util.Currency.getInstance(deviceLocale); }
+        catch (IllegalArgumentException ignored) {}
+        final java.util.Currency target = currency;
+        if (target == null || "CAD".equals(target.getCurrencyCode())) {
+            showPlanPrices(target, null);
+            return;
+        }
+        CadRates rates = new CadRates(getApplicationContext());
+        CadRates.Quote cached = rates.cached(target.getCurrencyCode());
+        if (cached != null && cached.isFresh()) {
+            showPlanPrices(target, cached);
+            return;
+        }
+        AlertDialog loading = new AlertDialog.Builder(this)
+            .setTitle(tr("Тарифы", "Plans"))
+            .setMessage(tr("Получаем курс CAD…", "Fetching CAD exchange rate…"))
+            .setNegativeButton(tr("Отмена", "Cancel"), null)
+            .create();
+        loading.show();
+        new Thread(() -> {
+            CadRates.Quote quote = rates.get(target.getCurrencyCode());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !loading.isShowing()) return;
+                loading.dismiss();
+                showPlanPrices(target, quote);
+            });
+        }, "cad-rates").start();
+    }
+
+    private void showPlanPrices(java.util.Currency target, CadRates.Quote quote) {
+        final boolean cad = target != null && "CAD".equals(target.getCurrencyCode());
+        final boolean converted = target != null && !cad && quote != null;
         String[] plans = new String[4];
         for (int i = 0; i < plans.length; i++) {
             int slots = i + 2;
-            java.util.Currency currency = null;
-            try { currency = java.util.Currency.getInstance(deviceLocale); }
-            catch (IllegalArgumentException ignored) {}
-            String price;
-            if (currency != null && "CAD".equals(currency.getCurrencyCode())) {
-                java.text.NumberFormat money = java.text.NumberFormat.getCurrencyInstance(deviceLocale);
-                money.setCurrency(currency);
-                price = money.format(DevicePlans.monthlyCents(slots) / 100.0)
-                    + tr("/мес. (пример)", "/month (preview)");
-            } else {
-                price = tr("Местная цена пока недоступна", "Local price not yet available");
-                if (currency != null) price += " (" + currency.getCurrencyCode() + ")";
-            }
+            int cents = DevicePlans.monthlyCents(slots);
+            java.util.Currency shown = converted ? target : java.util.Currency.getInstance("CAD");
+            java.math.BigDecimal amount = CadPrice.convert(cents,
+                converted ? quote.rate : java.math.BigDecimal.ONE, shown.getDefaultFractionDigits());
+            java.text.NumberFormat money = java.text.NumberFormat.getCurrencyInstance(deviceLocale);
+            money.setCurrency(shown);
+            money.setMinimumFractionDigits(shown.getDefaultFractionDigits());
+            money.setMaximumFractionDigits(shown.getDefaultFractionDigits());
+            String price = (converted ? "≈ " : "") + money.format(amount) + " " + shown.getCurrencyCode()
+                + tr("/мес.", "/month");
             plans[i] = String.format(uiLocale, tr("%d устройств • до %d телеф. • %s", "%d devices • up to %d phones • %s"),
                     slots, DevicePlans.phoneLimit(slots), price);
         }
-        new AlertDialog.Builder(this).setTitle(tr("Тарифы • предварительный просмотр", "Plans • preview"))
+        String info = converted
+            ? tr("Курс CAD на ", "CAD rate as of ") + DateFormat.getDateInstance(DateFormat.SHORT, uiLocale).format(new Date(quote.updated * 1000L))
+              + (quote.isFresh() ? "" : tr(" (сохранённый)", " (cached)"))
+            : cad ? tr("Базовые цены CAD", "CAD base prices")
+                  : tr("Курс недоступен • цены CAD", "Rate unavailable • CAD prices");
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle(tr("Тарифы • ", "Plans • ") + info)
             .setItems(plans, (dialog,index) -> new AlertDialog.Builder(this)
                 .setTitle(plans[index])
-                .setMessage(tr("Дополнительные места: +35% от базы; пятое +50%. Оплата, регистрация и удалённое отключение пока не подключены.", "Additional slots: +35% of base; fifth +50%. Payment, registration and remote disconnection are not connected yet."))
+                .setMessage(tr("Предварительная цена. Оплата пока не подключена.", "Estimated price. Payments are not connected yet."))
                 .setPositiveButton(tr("Закрыть", "Close"), null).show())
-            .setNegativeButton(tr("Назад", "Back"), null).show();
+            .setNegativeButton(tr("Назад", "Back"), null);
+        if (converted) {
+            builder.setNeutralButton("Rates By Exchange Rate API", (d,w) -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.exchangerate-api.com"))); }
+                catch (android.content.ActivityNotFoundException e) {
+                    android.widget.Toast.makeText(this, "www.exchangerate-api.com", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        builder.show();
     }
     private void showCorner(ConnectionHealth.State state) {
         int color = state == ConnectionHealth.State.CONNECTED ? 0xff75a58a :
