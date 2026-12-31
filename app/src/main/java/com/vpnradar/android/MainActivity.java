@@ -29,9 +29,9 @@ import android.widget.TextView;
 import java.io.InputStream;
 
 public final class MainActivity extends Activity {
-    private static final int BG = 0xff000000, CARD = 0xff102e23, GREEN = 0xff38df72,
-            WHITE = 0xfff0fff4, MUTED = 0xffa7cbb4, SECONDARY = 0xff1d553d,
-            AMBER = 0xfff6c16d, SUBSCRIPTION_BG = 0xff15343d, BLUE = 0xff72ceff;
+    private static final int BG = 0xff000000, CARD = 0xff142b43, GREEN = 0xff32ddb5, CONNECT_GREEN = 0xff38df72,
+            WHITE = 0xfff1f8ff, MUTED = 0xffa9c3da, SECONDARY = 0xff234562,
+            AMBER = 0xfff6c16d, AMBER_BG = 0xff382e27, BLUE = 0xff72ceff;
     private static final int PICK_PROFILE = 100, VPN_PERMISSION = 101;
     private RadarVpn vpn;
     private TextView status, profile, note, traffic, deviceStatus;
@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     private String deviceType, deviceModel;
     private Button toggle, developerButton;
     private String publicKey;
-    private boolean busy, up, hasProfile, stateKnown, refreshing, profileInvalid;
+    private boolean busy, up, hasProfile, stateKnown, refreshing, profileInvalid, toggleDisconnectState;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
         public void run() { if (!busy) refresh(); handler.postDelayed(this, 2500); }
@@ -154,7 +154,7 @@ public final class MainActivity extends Activity {
         traffic = text(state, "↓ —     ↑ —", compact ? 13 : 16, MUTED, false);
         traffic.setGravity(Gravity.CENTER);
         gap(state, compact ? 5 : 14);
-        toggle = button(state, tr("Подключить", "Connect"), GREEN, BG);
+        toggle = button(state, tr("Подключить", "Connect"), CONNECT_GREEN, BG);
         if (phone) { toggle.setTextSize(compact ? 15 : 18); toggle.setMinHeight(dp(compact ? 44 : 52)); }
         toggle.setOnClickListener(v -> {
             if (busy || !stateKnown) return;
@@ -363,7 +363,7 @@ public final class MainActivity extends Activity {
         subscriptionLine.setText(label);
         subscriptionLine.setTextColor(valid ? MUTED : AMBER);
         subscriptionLine.setTextSize(tv ? 14 : compact ? 11 : valid ? 12 : 14);
-        subscriptionBox.setBackground(valid ? null : rounded(SUBSCRIPTION_BG, 12));
+        subscriptionBox.setBackground(valid ? null : rounded(AMBER_BG, 12));
         subscriptionAction.setText(kind == SubscriptionStatus.Kind.UNKNOWN
                 ? tr("Посмотреть тарифы", "View plans") : kind == SubscriptionStatus.Kind.EXPIRED
                 ? tr("Продлить подписку", "Renew subscription") : tr("Оформить подписку", "Subscribe"));
@@ -529,7 +529,12 @@ public final class MainActivity extends Activity {
         if (!busy) showCorner(health);
         radar.setState(health, foreground && stateKnown);
         traffic.setText(up ? "↓ " + rate(vpn.rxRate) + "     ↑ " + rate(vpn.txRate) : "↓ —     ↑ —");
-        toggle.setText(up || health != ConnectionHealth.State.OFF ? tr("Отключить", "Disconnect") : tr("Подключить", "Connect"));
+        boolean disconnect = up || health != ConnectionHealth.State.OFF;
+        toggle.setText(disconnect ? tr("Отключить", "Disconnect") : tr("Подключить", "Connect"));
+        if (disconnect != toggleDisconnectState) {
+            toggle.setBackground(buttonBackground(disconnect ? GREEN : CONNECT_GREEN));
+            toggleDisconnectState = disconnect;
+        }
         toggle.setEnabled(!busy && stateKnown && (up || !profileInvalid || health != ConnectionHealth.State.OFF));
         toggle.setAlpha(toggle.isEnabled() ? 1f : .45f);
         profile.setText((phone ? tr("Сервер • ", "Server • ") : "") + (profileInvalid
@@ -588,7 +593,7 @@ public final class MainActivity extends Activity {
     }
     private android.graphics.drawable.StateListDrawable focusOnly() {
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
-        GradientDrawable highlighted = rounded(0xff24543c, 10);
+        GradientDrawable highlighted = rounded(0xff244a70, 10);
         highlighted.setStroke(dp(4), 0xffffdf69);
         states.addState(new int[]{android.R.attr.state_focused}, highlighted);
         states.addState(new int[]{}, rounded(Color.TRANSPARENT, 10));
@@ -610,7 +615,7 @@ public final class MainActivity extends Activity {
                     }
                     android.widget.ListView list = result.getListView();
                     if (list != null) {
-                        GradientDrawable selection = rounded(0xff24543c, 8);
+                        GradientDrawable selection = rounded(0xff244a70, 8);
                         selection.setStroke(dp(4), 0xffffdf69);
                         list.setSelector(selection);
                         list.setDrawSelectorOnTop(false);
@@ -623,13 +628,16 @@ public final class MainActivity extends Activity {
 
     private Button button(LinearLayout parent, String label, int color, int fg) {
         Button b = new Button(this); b.setText(label); b.setAllCaps(false); b.setTextSize(tv ? 19 : phone ? 12 : 15); b.setFocusable(true); b.setPadding(dp(phone ? 6 : 12), dp(phone ? 2 : 8), dp(phone ? 6 : 12), dp(phone ? 2 : 8)); b.setTextColor(fg);
+        b.setBackground(buttonBackground(color));
+        b.setMinimumHeight(0); b.setMinHeight(dp(tv ? 60 : phone ? 44 : 52)); parent.addView(b, new LinearLayout.LayoutParams(-1, -2)); return b;
+    }
+    private android.graphics.drawable.Drawable buttonBackground(int color) {
         GradientDrawable focused = rounded(color, 16);
         focused.setStroke(dp(tv ? 5 : 3), 0xffffdf69);
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
         states.addState(new int[] {android.R.attr.state_focused}, focused);
         states.addState(new int[] {}, rounded(color, 16));
-        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff), states, null));
-        b.setMinimumHeight(0); b.setMinHeight(dp(tv ? 60 : phone ? 44 : 52)); parent.addView(b, new LinearLayout.LayoutParams(-1, -2)); return b;
+        return new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33ffffff), states, null);
     }
     private void gap(LinearLayout p, int n) { View v = new View(this); p.addView(v, new LinearLayout.LayoutParams(1, dp(n))); }
 }
