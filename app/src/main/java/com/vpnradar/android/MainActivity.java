@@ -29,9 +29,9 @@ import android.widget.TextView;
 import java.io.InputStream;
 
 public final class MainActivity extends Activity {
-    private static final int BG = 0xff0a1728, CARD = 0xff142b43, GREEN = 0xff32ddb5,
-            WHITE = 0xfff1f8ff, MUTED = 0xffa9c3da, SECONDARY = 0xff234562,
-            AMBER = 0xfff6c16d, AMBER_BG = 0xff382e27;
+    private static final int BG = 0xff000000, CARD = 0xff102e23, GREEN = 0xff38df72,
+            WHITE = 0xfff0fff4, MUTED = 0xffa7cbb4, SECONDARY = 0xff1d553d,
+            AMBER = 0xfff6c16d, SUBSCRIPTION_BG = 0xff15343d, BLUE = 0xff72ceff;
     private static final int PICK_PROFILE = 100, VPN_PERMISSION = 101;
     private RadarVpn vpn;
     private TextView status, profile, note, traffic, deviceStatus;
@@ -179,7 +179,7 @@ public final class MainActivity extends Activity {
         state.addView(subscriptionBox, new LinearLayout.LayoutParams(-1, -2));
         subscriptionLine = text(subscriptionBox, "", compact ? 12 : 14, AMBER, false);
         subscriptionLine.setGravity(Gravity.CENTER);
-        subscriptionAction = button(subscriptionBox, tr("Посмотреть тарифы", "View plans"), AMBER, BG);
+        subscriptionAction = button(subscriptionBox, tr("Посмотреть тарифы", "View plans"), BLUE, BG);
         subscriptionAction.setMinHeight(dp(compact ? 34 : 44));
         subscriptionAction.setMinimumHeight(0);
         subscriptionAction.setOnClickListener(v -> showPlans());
@@ -363,7 +363,7 @@ public final class MainActivity extends Activity {
         subscriptionLine.setText(label);
         subscriptionLine.setTextColor(valid ? MUTED : AMBER);
         subscriptionLine.setTextSize(tv ? 14 : compact ? 11 : valid ? 12 : 14);
-        subscriptionBox.setBackground(valid ? null : rounded(AMBER_BG, 12));
+        subscriptionBox.setBackground(valid ? null : rounded(SUBSCRIPTION_BG, 12));
         subscriptionAction.setText(kind == SubscriptionStatus.Kind.UNKNOWN
                 ? tr("Посмотреть тарифы", "View plans") : kind == SubscriptionStatus.Kind.EXPIRED
                 ? tr("Продлить подписку", "Renew subscription") : tr("Оформить подписку", "Subscribe"));
@@ -588,7 +588,7 @@ public final class MainActivity extends Activity {
     }
     private android.graphics.drawable.StateListDrawable focusOnly() {
         android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
-        GradientDrawable highlighted = rounded(0xff244a70, 10);
+        GradientDrawable highlighted = rounded(0xff24543c, 10);
         highlighted.setStroke(dp(4), 0xffffdf69);
         states.addState(new int[]{android.R.attr.state_focused}, highlighted);
         states.addState(new int[]{}, rounded(Color.TRANSPARENT, 10));
@@ -610,7 +610,7 @@ public final class MainActivity extends Activity {
                     }
                     android.widget.ListView list = result.getListView();
                     if (list != null) {
-                        GradientDrawable selection = rounded(0xff244a70, 8);
+                        GradientDrawable selection = rounded(0xff24543c, 8);
                         selection.setStroke(dp(4), 0xffffdf69);
                         list.setSelector(selection);
                         list.setDrawSelectorOnTop(false);

@@ -33,8 +33,8 @@ android {
         applicationId (parallelTest ? 'com.vpnradar.android.test' : 'com.vpnradar.android')
         minSdk 26
         targetSdk 36
-        versionCode 10
-        versionName (parallelTest ? '0.1.9-test' : '0.1.9')
+        versionCode 11
+        versionName (parallelTest ? '0.1.10-test' : '0.1.10')
         manifestPlaceholders = [appLabel: parallelTest ? 'VPN Radar Test' : 'VPN Radar',
             appIcon: parallelTest ? '@drawable/ic_radar_test' : '@drawable/ic_radar',
             appBanner: parallelTest ? '@drawable/tv_banner_test' : '@drawable/tv_banner']

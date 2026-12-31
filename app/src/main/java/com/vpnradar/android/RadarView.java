@@ -27,7 +27,7 @@ final class RadarView extends View {
         if (r <= 0f) return;
         boolean connected = state == ConnectionHealth.State.CONNECTED;
         boolean moving = connected && foreground && isShown() && ValueAnimator.areAnimatorsEnabled();
-        int rgb = connected ? 0x0032ddb5 : state == ConnectionHealth.State.LOST ? 0x00b16f72 : 0x00a9c3da;
+        int rgb = connected ? 0x0038df72 : state == ConnectionHealth.State.LOST ? 0x00b16f72 : 0x00a7cbb4;
         p.setColor(rgb | 0x33000000);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(Math.max(1f, r * .035f));
