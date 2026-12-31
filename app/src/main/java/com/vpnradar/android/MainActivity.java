@@ -34,7 +34,10 @@ public final class MainActivity extends Activity {
             AMBER = 0xfff6c16d, AMBER_BG = 0xff382e27;
     private static final int PICK_PROFILE = 100, VPN_PERMISSION = 101;
     private RadarVpn vpn;
-    private TextView status, profile, note, dot, activationKey, traffic, deviceStatus;
+    private TextView status, profile, note, activationKey, traffic, deviceStatus;
+    private RadarView radar;
+    private Locale deviceLocale, uiLocale;
+    private boolean russian, foreground;
     private View cornerDot;
     private boolean tv, wide, phone, compact;
     private TextView subscriptionLine;
@@ -54,6 +57,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        deviceLocale = android.os.LocaleList.getDefault().get(0);
+        boolean forceEnglish = getPreferences(MODE_PRIVATE).getBoolean("force_english", false);
+        russian = !forceEnglish && "ru".equals(deviceLocale.getLanguage());
+        uiLocale = russian ? Locale.forLanguageTag("ru-RU") : Locale.ENGLISH;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         vpn = RadarVpn.get(this);
         Configuration configuration = getResources().getConfiguration();
@@ -65,7 +72,7 @@ public final class MainActivity extends Activity {
         wide = configuration.screenWidthDp >= 720 || (phone && configuration.orientation == Configuration.ORIENTATION_LANDSCAPE);
         compact = phone && configuration.screenHeightDp < 650;
         margin = tv ? 36 : compact ? 12 : 20;
-        deviceType = tv ? "Android TV" : configuration.smallestScreenWidthDp >= 600 ? "Планшет Android" : "Android";
+        deviceType = tv ? "Android TV" : configuration.smallestScreenWidthDp >= 600 ? tr("Планшет Android", "Android tablet") : "Android";
         deviceModel = (Build.MANUFACTURER + " " + Build.MODEL).trim();
         FrameLayout screen = new FrameLayout(this);
         screen.setBackgroundColor(BG);
@@ -82,7 +89,7 @@ public final class MainActivity extends Activity {
         if (phone) screen.addView(root, new FrameLayout.LayoutParams(-1, -1));
         else scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         cornerDot = new View(this);
-        FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(4, 4, Gravity.TOP | Gravity.RIGHT);
+        FrameLayout.LayoutParams dotParams = new FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP | Gravity.RIGHT);
         dotParams.topMargin = dp(12);
         dotParams.rightMargin = dp(12);
         screen.addView(cornerDot, dotParams);
@@ -97,7 +104,15 @@ public final class MainActivity extends Activity {
             cornerDot.setLayoutParams(dotParams);
             return insets;
         });
-        text(root, "VPN Radar", tv ? 32 : compact ? 22 : 29, WHITE, true);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        TextView title = text(header, "VPN Radar", tv ? 32 : compact ? 22 : 29, WHITE, true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        Button language = button(header, tr("Язык / EN", "Language / EN"), SECONDARY, WHITE);
+        language.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        language.setMinHeight(dp(36));
+        language.setOnClickListener(v -> showLanguage());
         if (!compact || !wide) text(root, deviceType + "  •  WireGuard", compact ? 12 : 14, GREEN, false);
         gap(root, compact ? 6 : 12);
         LinearLayout columns = new LinearLayout(this);
@@ -125,9 +140,11 @@ public final class MainActivity extends Activity {
                 }
             });
         }
-        dot = text(state, "○", tv ? 90 : compact ? (wide ? 33 : 44) : phone ? 88 : 60, MUTED, true);
-        dot.setGravity(Gravity.CENTER);
-        status = text(state, "Проверка…", compact ? 18 : 24, WHITE, true);
+        radar = new RadarView(this);
+        int radarSize = tv ? 105 : compact ? (wide ? 42 : 54) : phone ? 98 : 72;
+        state.addView(radar, new LinearLayout.LayoutParams(-1, dp(radarSize)));
+        radar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        status = text(state, tr("Проверка…", "Checking…"), compact ? 18 : 24, WHITE, true);
         status.setGravity(Gravity.CENTER);
         status.setFocusable(tv);
         status.setOnClickListener(v -> showConnectionDetails());
@@ -135,19 +152,19 @@ public final class MainActivity extends Activity {
         traffic = text(state, "↓ —     ↑ —", compact ? 13 : 16, MUTED, false);
         traffic.setGravity(Gravity.CENTER);
         gap(state, compact ? 5 : 14);
-        toggle = button(state, "Подключить", GREEN, BG);
+        toggle = button(state, tr("Подключить", "Connect"), GREEN, BG);
         if (phone) { toggle.setTextSize(compact ? 15 : 18); toggle.setMinHeight(dp(compact ? 44 : 52)); }
         toggle.setOnClickListener(v -> {
             if (busy || !stateKnown) return;
-            if (up || vpn.health != ConnectionHealth.State.OFF) job(() -> vpn.disconnect(), "Туннель выключен.");
+            if (up || vpn.health != ConnectionHealth.State.OFF) job(() -> vpn.disconnect(), tr("Туннель выключен.", "Tunnel switched off."));
             else if (!hasProfile) {
                 if (!profileInvalid) createPersonalProfile();
             } else {
                 if (BuildConfig.PARALLEL_TEST) {
-                    new AlertDialog.Builder(this).setTitle("Тестовое подключение")
-                        .setMessage("Сначала отключи рабочий VPN Radar и убедись, что администратор зарегистрировал отдельный тестовый профиль. Android поддерживает один активный VPN.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Профиль зарегистрирован", (d, w) -> requestVpnConnection())
+                    new AlertDialog.Builder(this).setTitle(tr("Тестовое подключение", "Test connection"))
+                        .setMessage(tr("Сначала отключи рабочий VPN Radar и убедись, что администратор зарегистрировал отдельный тестовый профиль. Android поддерживает один активный VPN.", "Disconnect the working VPN Radar first and confirm that the administrator registered a separate test profile. Android supports one active VPN."))
+                        .setNegativeButton(tr("Отмена", "Cancel"), null)
+                        .setPositiveButton(tr("Профиль зарегистрирован", "Profile registered"), (d, w) -> requestVpnConnection())
                         .show();
                 } else requestVpnConnection();
             }
@@ -160,7 +177,7 @@ public final class MainActivity extends Activity {
         state.addView(subscriptionBox, new LinearLayout.LayoutParams(-1, -2));
         subscriptionLine = text(subscriptionBox, "", compact ? 12 : 14, AMBER, false);
         subscriptionLine.setGravity(Gravity.CENTER);
-        subscriptionAction = button(subscriptionBox, "Посмотреть тарифы", AMBER, BG);
+        subscriptionAction = button(subscriptionBox, tr("Посмотреть тарифы", "View plans"), AMBER, BG);
         subscriptionAction.setMinHeight(dp(compact ? 34 : 44));
         subscriptionAction.setMinimumHeight(0);
         subscriptionAction.setOnClickListener(v -> showPlans());
@@ -174,8 +191,8 @@ public final class MainActivity extends Activity {
             right.setGravity(Gravity.CENTER_VERTICAL);
         }
         columns.addView(right, rightParams);
-        if (!phone) text(right, "Сервер", 18, WHITE, true);
-        profile = text(right, "Загрузка профиля…", phone ? 12 : 15, MUTED, false);
+        if (!phone) text(right, tr("Сервер", "Server"), 18, WHITE, true);
+        profile = text(right, tr("Загрузка профиля…", "Loading profile…"), phone ? 12 : 15, MUTED, false);
         if (phone) compactLine(profile);
         gap(right, phone ? 3 : 12);
         activationKey = text(right, "", phone ? 12 : 16, WHITE, false);
@@ -184,23 +201,23 @@ public final class MainActivity extends Activity {
         activationKey.setFocusable(true);
         activationKey.setOnClickListener(v -> showActivationKey());
         if (BuildConfig.DEVELOPER_TOOLS) {
-            developerButton = button(right, "Инструменты разработчика", SECONDARY, WHITE);
+            developerButton = button(right, tr("Инструменты разработчика", "Developer tools"), SECONDARY, WHITE);
             developerButton.setOnClickListener(v -> showDeveloperTools());
         }
         gap(right, phone ? 3 : 20);
-        note = text(right, "Нажми «Подключить» для первичной настройки.", phone ? 11 : 14, MUTED, false);
+        note = text(right, tr("Нажми «Подключить» для первичной настройки.", "Select Connect for initial setup."), phone ? 11 : 14, MUTED, false);
         if (phone) {
             compactLine(note);
-            note.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(note.getText()).setPositiveButton("Закрыть", null).show());
+            note.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(note.getText()).setPositiveButton(tr("Закрыть", "Close"), null).show());
         }
         gap(right, phone ? 3 : 16);
-        Button devices = button(right, "Мои устройства", SECONDARY, WHITE);
+        Button devices = button(right, tr("Мои устройства", "My devices"), SECONDARY, WHITE);
         devices.setOnClickListener(v -> showDevices());
-        deviceStatus = text(right, deviceModel + " • текущее устройство", phone ? 10 : 13, MUTED, false);
+        deviceStatus = text(right, deviceModel + tr(" • текущее устройство", " • current device"), phone ? 10 : 13, MUTED, false);
         if (phone) { compactLine(deviceStatus); if (compact) deviceStatus.setVisibility(View.GONE); }
         else {
             gap(root, 14);
-            text(root, "VPN Radar " + BuildConfig.VERSION_NAME + " • тестовая версия", 12, MUTED, false);
+            text(root, "VPN Radar " + BuildConfig.VERSION_NAME + tr(" • тестовая версия", " • test version"), 12, MUTED, false);
         }
         render();
     }
@@ -224,33 +241,33 @@ public final class MainActivity extends Activity {
             if (vpn.isUp() || vpn.store.load() != null)
                 throw new IllegalStateException("Profile already exists");
             vpn.store.savePersonal(PersonalProfiles.create());
-        }, "Профиль создан. Передай открытый ключ администратору для активации.");
+        }, tr("Профиль создан. Передай открытый ключ администратору для активации.", "Profile created. Send the public key to the administrator for activation."));
     }
 
     private void showActivationKey() {
         final String key = publicKey;
         if (key == null) return;
-        new AlertDialog.Builder(this).setTitle("Ключ активации (открытый)")
+        new AlertDialog.Builder(this).setTitle(tr("Ключ активации (открытый)", "Activation key (public)"))
             .setMessage(key + (BuildConfig.PARALLEL_TEST
-                ? "\nТестовый профиль: 10.77.0.250/32, fd77:77:77::fa/128. Администратор должен проверить адреса и зарегистрировать этот ключ. Отключи рабочий VPN перед подключением."
-                : "\nПередай этот ключ один раз администратору. После регистрации нажми «Подключить»."))
-            .setPositiveButton("Копировать", (d,w) -> {
+                ? tr("\nТестовый профиль: 10.77.0.250/32, fd77:77:77::fa/128. Администратор должен проверить адреса и зарегистрировать этот ключ. Отключи рабочий VPN перед подключением.", "\nTest profile: 10.77.0.250/32, fd77:77:77::fa/128. The administrator must verify the addresses and register this key. Disconnect the working VPN before connecting.")
+                : tr("\nПередай этот ключ один раз администратору. После регистрации нажми «Подключить».", "\nSend this key to the administrator once. After registration, select Connect.")))
+            .setPositiveButton(tr("Копировать", "Copy"), (d,w) -> {
                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WireGuard public key", key));
-            }).setNegativeButton("Закрыть", null).show();
+            }).setNegativeButton(tr("Закрыть", "Close"), null).show();
     }
 
     private void showDeveloperTools() {
         if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
                 || vpn.health != ConnectionHealth.State.OFF) return;
-        new AlertDialog.Builder(this).setTitle("Инструменты разработчика")
-            .setItems(new String[]{"Настроить Амстердам", "Импорт конфигурации .conf", "Удалить профиль"}, (d, which) -> {
+        new AlertDialog.Builder(this).setTitle(tr("Инструменты разработчика", "Developer tools"))
+            .setItems(new String[]{tr("Настроить Амстердам", "Configure Amsterdam"), tr("Импорт конфигурации .conf", "Import .conf configuration"), tr("Удалить профиль", "Delete profile")}, (d, which) -> {
                 if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
                         || vpn.health != ConnectionHealth.State.OFF) return;
                 if (which == 0) {
                     if (hasProfile || profileInvalid) {
-                        new AlertDialog.Builder(this).setMessage("Профиль уже существует. Для повторной настройки сначала удали его.")
-                            .setPositiveButton("Закрыть", null).show();
+                        new AlertDialog.Builder(this).setMessage(tr("Профиль уже существует. Для повторной настройки сначала удали его.", "A profile already exists. Delete it first to configure again."))
+                            .setPositiveButton(tr("Закрыть", "Close"), null).show();
                     } else createPersonalProfile();
                 } else if (which == 1) {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -259,19 +276,19 @@ public final class MainActivity extends Activity {
                     busy = true; render();
                     startActivityForResult(i, PICK_PROFILE);
                 } else {
-                    new AlertDialog.Builder(this).setTitle("Удалить профиль?")
-                        .setMessage("Для подключения понадобится повторная активация.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить", (dialog,w) -> {
+                    new AlertDialog.Builder(this).setTitle(tr("Удалить профиль?", "Delete profile?"))
+                        .setMessage(tr("Для подключения понадобится повторная активация.", "You will need to activate again to connect."))
+                        .setNegativeButton(tr("Отмена", "Cancel"), null)
+                        .setPositiveButton(tr("Удалить", "Delete"), (dialog,w) -> {
                             if (!BuildConfig.DEVELOPER_TOOLS || busy || !stateKnown || up
                                     || vpn.health != ConnectionHealth.State.OFF) return;
                             job(() -> {
                                 if (vpn.isUp()) throw new IllegalStateException("Tunnel active");
                                 vpn.store.clear();
-                            }, "Профиль удалён.");
+                            }, tr("Профиль удалён.", "Profile deleted."));
                         }).show();
                 }
-            }).setNegativeButton("Закрыть", null).show();
+            }).setNegativeButton(tr("Закрыть", "Close"), null).show();
     }
 
     private void compactLine(TextView view) {
@@ -283,49 +300,62 @@ public final class MainActivity extends Activity {
         SubscriptionStatus.Kind kind = subscription.stateAt(System.currentTimeMillis());
         boolean valid = kind == SubscriptionStatus.Kind.PAID || kind == SubscriptionStatus.Kind.TRIAL;
         String date = subscription.endEpochMillis() > 0
-            ? DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.forLanguageTag("ru-RU"))
+            ? DateFormat.getDateInstance(DateFormat.MEDIUM, uiLocale)
                 .format(new Date(subscription.endEpochMillis())) : "";
         String label;
         switch (kind) {
-            case PAID: label = "Подписка до " + date; break;
-            case TRIAL: label = "Пробный период до " + date; break;
-            case EXPIRED: label = "Срок действия истёк " + date; break;
-            case NONE: label = "Подписка не оформлена"; break;
-            default: label = "Статус подписки не подтверждён";
+            case PAID: label = tr("Подписка до ", "Subscription until ") + date; break;
+            case TRIAL: label = tr("Пробный период до ", "Trial until ") + date; break;
+            case EXPIRED: label = tr("Срок действия истёк ", "Expired on ") + date; break;
+            case NONE: label = tr("Подписка не оформлена", "No subscription"); break;
+            default: label = tr("Статус подписки не подтверждён", "Subscription status unconfirmed");
         }
         subscriptionLine.setText(label);
         subscriptionLine.setTextColor(valid ? MUTED : AMBER);
         subscriptionLine.setTextSize(tv ? 14 : compact ? 11 : valid ? 12 : 14);
         subscriptionBox.setBackground(valid ? null : rounded(AMBER_BG, 12));
         subscriptionAction.setText(kind == SubscriptionStatus.Kind.UNKNOWN
-                ? "Посмотреть тарифы" : kind == SubscriptionStatus.Kind.EXPIRED
-                ? "Продлить подписку" : "Оформить подписку");
+                ? tr("Посмотреть тарифы", "View plans") : kind == SubscriptionStatus.Kind.EXPIRED
+                ? tr("Продлить подписку", "Renew subscription") : tr("Оформить подписку", "Subscribe"));
         subscriptionAction.setVisibility(valid ? View.GONE : View.VISIBLE);
     }
 
     private void showDevices() {
         new AlertDialog.Builder(this)
-                .setTitle("Мои устройства")
-                .setMessage(deviceModel + "\n" + deviceType + " • это устройство\n"
-                    + (up ? "Туннель запущен" : "VPN выключен")
-                    + "\n\nСписок аккаунта пока не синхронизирован. Два места включены в базовый тариф.")
-                .setPositiveButton("Добавить устройство", (d,w) -> showPlans())
-                .setNegativeButton("Закрыть", null).show();
+                .setTitle(tr("Мои устройства", "My devices"))
+                .setMessage(deviceModel + "\n" + deviceType + tr(" • это устройство\n", " • this device\n")
+                    + (up ? tr("Туннель запущен", "Tunnel running") : tr("VPN выключен", "VPN off"))
+                    + tr("\n\nСписок аккаунта пока не синхронизирован. Два места включены в базовый тариф.", "\n\nAccount devices are not synchronized yet. Two slots are included in the base plan."))
+                .setPositiveButton(tr("Добавить устройство", "Add device"), (d,w) -> showPlans())
+                .setNegativeButton(tr("Закрыть", "Close"), null).show();
     }
 
     private void showPlans() {
         String[] plans = new String[4];
         for (int i = 0; i < plans.length; i++) {
             int slots = i + 2;
-            plans[i] = String.format(Locale.US, "%d устройств • до %d телеф. • %.2f CAD/мес.",
-                    slots, DevicePlans.phoneLimit(slots), DevicePlans.monthlyCents(slots) / 100.0);
+            java.util.Currency currency = null;
+            try { currency = java.util.Currency.getInstance(deviceLocale); }
+            catch (IllegalArgumentException ignored) {}
+            String price;
+            if (currency != null && "CAD".equals(currency.getCurrencyCode())) {
+                java.text.NumberFormat money = java.text.NumberFormat.getCurrencyInstance(deviceLocale);
+                money.setCurrency(currency);
+                price = money.format(DevicePlans.monthlyCents(slots) / 100.0)
+                    + tr("/мес. (пример)", "/month (preview)");
+            } else {
+                price = tr("Местная цена пока недоступна", "Local price not yet available");
+                if (currency != null) price += " (" + currency.getCurrencyCode() + ")";
+            }
+            plans[i] = String.format(uiLocale, tr("%d устройств • до %d телеф. • %s", "%d devices • up to %d phones • %s"),
+                    slots, DevicePlans.phoneLimit(slots), price);
         }
-        new AlertDialog.Builder(this).setTitle("Тарифы • предварительный просмотр")
+        new AlertDialog.Builder(this).setTitle(tr("Тарифы • предварительный просмотр", "Plans • preview"))
             .setItems(plans, (dialog,index) -> new AlertDialog.Builder(this)
                 .setTitle(plans[index])
-                .setMessage("Дополнительные места: +35% от базы; пятое +50%. Оплата, регистрация и удалённое отключение пока не подключены.")
-                .setPositiveButton("Закрыть", null).show())
-            .setNegativeButton("Назад", null).show();
+                .setMessage(tr("Дополнительные места: +35% от базы; пятое +50%. Оплата, регистрация и удалённое отключение пока не подключены.", "Additional slots: +35% of base; fifth +50%. Payment, registration and remote disconnection are not connected yet."))
+                .setPositiveButton(tr("Закрыть", "Close"), null).show())
+            .setNegativeButton(tr("Назад", "Back"), null).show();
     }
     private void showCorner(ConnectionHealth.State state) {
         int color = state == ConnectionHealth.State.CONNECTED ? 0xff75a58a :
@@ -339,32 +369,32 @@ public final class MainActivity extends Activity {
     private void showConnectionDetails() {
         String details;
         switch (vpn.reason) {
-            case OFF: details = "VPN выключен."; break;
-            case WAITING_FOR_PEER: details = "Ожидаем подтверждение от WireGuard-сервера."; break;
-            case PEER_VERIFIED: details = "Получен недавний ответ WireGuard-сервера. Это не проверка доступности всех сайтов."; break;
-            case PEER_UNCONFIRMED: details = "Туннель запущен, но недавний ответ сервера не подтверждён. Проверь интернет и состояние сервера."; break;
-            case NO_NETWORK: details = "Нет доступной исходной сети. Проверь Wi-Fi или Ethernet."; break;
-            case PERMISSION_REQUIRED: details = "Разрешение VPN отсутствует. Отключи и подключи VPN снова, подтвердив системный запрос."; break;
-            case WAITING_FOR_FOREGROUND: details = "Автоматическая попытка восстановления возможна при открытом приложении."; break;
-            case RETRY_PENDING: details = "Ожидаем очередную попытку восстановления подключения."; break;
-            default: details = "Не удалось проверить или запустить туннель. Проверь профиль и сеть.";
+            case OFF: details = tr("VPN выключен.", "VPN off."); break;
+            case WAITING_FOR_PEER: details = tr("Ожидаем подтверждение от WireGuard-сервера.", "Waiting for a response from the WireGuard server."); break;
+            case PEER_VERIFIED: details = tr("Получен недавний ответ WireGuard-сервера. Это не проверка доступности всех сайтов.", "A recent WireGuard server response was received. This does not verify access to every website."); break;
+            case PEER_UNCONFIRMED: details = tr("Туннель запущен, но недавний ответ сервера не подтверждён. Проверь интернет и состояние сервера.", "The tunnel is running but a recent server response has not been confirmed. Check internet and server status."); break;
+            case NO_NETWORK: details = tr("Нет доступной исходной сети. Проверь Wi-Fi или Ethernet.", "No underlying network available. Check Wi-Fi or Ethernet."); break;
+            case PERMISSION_REQUIRED: details = tr("Разрешение VPN отсутствует. Отключи и подключи VPN снова, подтвердив системный запрос.", "VPN permission missing. Disconnect and reconnect, confirming the system prompt."); break;
+            case WAITING_FOR_FOREGROUND: details = tr("Автоматическая попытка восстановления возможна при открытом приложении.", "Automatic recovery is possible while the app is open."); break;
+            case RETRY_PENDING: details = tr("Ожидаем очередную попытку восстановления подключения.", "Waiting for the next reconnection attempt."); break;
+            default: details = tr("Не удалось проверить или запустить туннель. Проверь профиль и сеть.", "Could not verify or start the tunnel. Check the profile and network.");
         }
-        new AlertDialog.Builder(this).setTitle("Диагностика подключения")
-                .setMessage(details).setPositiveButton("Закрыть", null).show();
+        new AlertDialog.Builder(this).setTitle(tr("Диагностика подключения", "Connection diagnostics"))
+                .setMessage(details).setPositiveButton(tr("Закрыть", "Close"), null).show();
     }
     private String rate(long bytes) {
-        return String.format(Locale.US, "%.1f Мбит/с", bytes * 8 / 1000000.0);
+        return String.format(uiLocale, tr("%.1f Мбит/с", "%.1f Mbps"), bytes * 8 / 1000000.0);
     }
 
     private interface Task { void run() throws Exception; }
-    private void connect() { showCorner(ConnectionHealth.State.CONNECTING); job(() -> vpn.connect(), "Туннель запущен. Доступность сервера ещё не проверена."); }
+    private void connect() { showCorner(ConnectionHealth.State.CONNECTING); job(() -> vpn.connect(), tr("Туннель запущен. Доступность сервера ещё не проверена.", "Tunnel started. Server availability has not been verified yet.")); }
     private void job(Task work, String success) {
         if (busy) return;
         busy = true; render();
         vpn.worker.execute(() -> {
             String result;
             try { work.run(); result = success; }
-            catch (Exception e) { result = "Операция не выполнена. Проверь профиль, разрешение VPN и сеть."; }
+            catch (Exception e) { result = tr("Операция не выполнена. Проверь профиль, разрешение VPN и сеть.", "Operation failed. Check profile, VPN permission and network."); }
             final String message = result;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
@@ -397,36 +427,35 @@ public final class MainActivity extends Activity {
     private void render() {
         ConnectionHealth.State health = vpn.health;
         renderSubscription();
-        status.setText(!stateKnown ? "Проверка состояния" :
-            health == ConnectionHealth.State.CONNECTED ? "VPN подключён" :
-            health == ConnectionHealth.State.CONNECTING ? "Подключение…" :
-            health == ConnectionHealth.State.LOST ? "Связь не подтверждена" : "VPN выключен");
+        status.setText(!stateKnown ? tr("Проверка состояния", "Checking status") :
+            health == ConnectionHealth.State.CONNECTED ? tr("VPN подключён", "VPN connected") :
+            health == ConnectionHealth.State.CONNECTING ? tr("Подключение…", "Connecting…") :
+            health == ConnectionHealth.State.LOST ? tr("Связь не подтверждена", "Connection unconfirmed") : tr("VPN выключен", "VPN off"));
         if (!busy) showCorner(health);
-        dot.setText(health == ConnectionHealth.State.CONNECTED ? "◉" : "○");
-        dot.setTextColor(health == ConnectionHealth.State.CONNECTED ? GREEN : health == ConnectionHealth.State.LOST ? 0xffb16f72 : MUTED);
+        radar.setState(health, foreground && stateKnown);
         traffic.setText(up ? "↓ " + rate(vpn.rxRate) + "     ↑ " + rate(vpn.txRate) : "↓ —     ↑ —");
-        toggle.setText(up || health != ConnectionHealth.State.OFF ? "Отключить" : "Подключить");
+        toggle.setText(up || health != ConnectionHealth.State.OFF ? tr("Отключить", "Disconnect") : tr("Подключить", "Connect"));
         toggle.setEnabled(!busy && stateKnown && (up || !profileInvalid || health != ConnectionHealth.State.OFF));
         toggle.setAlpha(toggle.isEnabled() ? 1f : .45f);
-        profile.setText((phone ? "Сервер • " : "") + (profileInvalid
-                ? "Профиль недоступен. Обратись к администратору."
-                : hasProfile ? (publicKey == null ? "Профиль сохранён на устройстве" : "Амстердам • персональный профиль")
-                : "Нет сохранённого профиля"));
+        profile.setText((phone ? tr("Сервер • ", "Server • ") : "") + (profileInvalid
+                ? tr("Профиль недоступен. Обратись к администратору.", "Profile unavailable. Contact the administrator.")
+                : hasProfile ? (publicKey == null ? tr("Профиль сохранён на устройстве", "Profile saved on this device") : tr("Амстердам • персональный профиль", "Amsterdam • personal profile"))
+                : tr("Нет сохранённого профиля", "No saved profile")));
         activationKey.setVisibility(publicKey == null || up ? View.GONE : View.VISIBLE);
-        activationKey.setText(publicKey == null ? "" : "Ключ активации (открытый) • показать / копировать");
+        activationKey.setText(publicKey == null ? "" : tr("Ключ активации (открытый) • показать / копировать", "Activation key (public) • show / copy"));
         if (developerButton != null) {
             developerButton.setEnabled(!busy && stateKnown && !up && health == ConnectionHealth.State.OFF);
             developerButton.setAlpha(developerButton.isEnabled() ? 1f : .45f);
         }
     }
-    @Override protected void onResume() { super.onResume(); vpn.foreground(true); handler.removeCallbacks(ticker); handler.post(ticker); }
-    @Override protected void onPause() { vpn.foreground(false); handler.removeCallbacks(ticker); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); foreground = true; radar.setState(vpn.health, stateKnown); vpn.foreground(true); handler.removeCallbacks(ticker); handler.post(ticker); }
+    @Override protected void onPause() { foreground = false; radar.setState(vpn.health, false); vpn.foreground(false); handler.removeCallbacks(ticker); super.onPause(); }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == VPN_PERMISSION) {
             busy = false;
             if (result == RESULT_OK) connect();
-            else { note.setText("Разрешение VPN не предоставлено."); refresh(); }
+            else { note.setText(tr("Разрешение VPN не предоставлено.", "VPN permission not granted.")); refresh(); }
         } else if (BuildConfig.DEVELOPER_TOOLS && request == PICK_PROFILE) {
             busy = false;
             if (result != RESULT_OK || data == null || data.getData() == null) { refresh(); return; }
@@ -437,8 +466,21 @@ public final class MainActivity extends Activity {
                 String config = Profiles.read(stream);
                 Profiles.parse(config);
                 vpn.store.save(config);
-            }, "Профиль принят. Можно подключаться.");
+            }, tr("Профиль принят. Можно подключаться.", "Profile accepted. Ready to connect."));
         }
+    }
+    private String tr(String ru, String en) { return russian ? ru : en; }
+    private void showLanguage() {
+        boolean english = getPreferences(MODE_PRIVATE).getBoolean("force_english", false);
+        new AlertDialog.Builder(this).setTitle(tr("Язык", "Language"))
+            .setSingleChoiceItems(new String[] {tr("Автоматически (система)", "Automatic (system)"), "English"}, english ? 1 : 0,
+                (dialog, index) -> {
+                    dialog.dismiss();
+                    if (english != (index == 1)) {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("force_english", index == 1).apply();
+                        recreate();
+                    }
+                }).setNegativeButton(tr("Закрыть", "Close"), null).show();
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private GradientDrawable rounded(int c, int radius) { GradientDrawable d = new GradientDrawable(); d.setColor(c); d.setCornerRadius(dp(radius)); return d; }
