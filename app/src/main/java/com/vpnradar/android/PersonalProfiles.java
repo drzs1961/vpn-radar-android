@@ -9,8 +9,10 @@ final class PersonalProfiles {
 
     static String create() throws Exception {
         KeyPair pair = new KeyPair();
+        // The parallel test has a separate candidate IP; administrator must confirm availability and register its public key before connecting.
+        String address = BuildConfig.PARALLEL_TEST ? "10.77.0.250/32, fd77:77:77::fa/128" : "10.77.0.2/32, fd77:77:77::2/128";
         String config = "[Interface]\nPrivateKey = " + pair.getPrivateKey().toBase64()
-            + "\nAddress = 10.77.0.2/32, fd77:77:77::2/128\nDNS = 1.1.1.1\n"
+            + "\nAddress = " + address + "\nDNS = 1.1.1.1\n"
             + "[Peer]\nPublicKey = " + SERVER_PUBLIC_KEY
             + "\nEndpoint = " + ENDPOINT + "\nAllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n";
         Profiles.parse(config);

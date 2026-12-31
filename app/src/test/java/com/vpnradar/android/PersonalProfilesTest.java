@@ -17,6 +17,9 @@ public class PersonalProfilesTest {
         assertEquals(key, PersonalProfiles.publicKey(first));
         assertEquals(PersonalProfiles.SERVER_PUBLIC_KEY, config.getPeers().get(0).getPublicKey().toBase64());
         assertTrue(first.contains("Endpoint = " + PersonalProfiles.ENDPOINT));
+        assertTrue(first.contains(BuildConfig.PARALLEL_TEST
+            ? "Address = 10.77.0.250/32, fd77:77:77::fa/128"
+            : "Address = 10.77.0.2/32, fd77:77:77::2/128"));
         assertTrue(first.contains("AllowedIPs = 0.0.0.0/0, ::/0"));
         assertTrue(first.contains("PersistentKeepalive = 25"));
         assertFalse(first.contains("PrivateKey = " + key));

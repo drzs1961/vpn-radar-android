@@ -143,13 +143,13 @@ public final class MainActivity extends Activity {
             else if (!hasProfile) {
                 if (!profileInvalid) createPersonalProfile();
             } else {
-                Intent request = VpnService.prepare(this);
-                if (request != null) {
-                    busy = true;
-                    showCorner(ConnectionHealth.State.CONNECTING);
-                    render();
-                    startActivityForResult(request, VPN_PERMISSION);
-                } else connect();
+                if (BuildConfig.PARALLEL_TEST) {
+                    new AlertDialog.Builder(this).setTitle("Тестовое подключение")
+                        .setMessage("Сначала отключи рабочий VPN Radar и убедись, что администратор зарегистрировал отдельный тестовый профиль. Android поддерживает один активный VPN.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Профиль зарегистрирован", (d, w) -> requestVpnConnection())
+                        .show();
+                } else requestVpnConnection();
             }
         });
         gap(state, compact ? 4 : 12);
@@ -205,6 +205,18 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    private void requestVpnConnection() {
+        if (busy || !stateKnown || up || !hasProfile || profileInvalid
+                || vpn.health != ConnectionHealth.State.OFF) return;
+        Intent request = VpnService.prepare(this);
+        if (request != null) {
+            busy = true;
+            showCorner(ConnectionHealth.State.CONNECTING);
+            render();
+            startActivityForResult(request, VPN_PERMISSION);
+        } else connect();
+    }
+
     private void createPersonalProfile() {
         if (busy || !stateKnown || profileInvalid || hasProfile || up
                 || vpn.health != ConnectionHealth.State.OFF) return;
@@ -219,7 +231,9 @@ public final class MainActivity extends Activity {
         final String key = publicKey;
         if (key == null) return;
         new AlertDialog.Builder(this).setTitle("Ключ активации (открытый)")
-            .setMessage(key + "\nПередай этот ключ один раз администратору. После регистрации нажми «Подключить».")
+            .setMessage(key + (BuildConfig.PARALLEL_TEST
+                ? "\nТестовый профиль: 10.77.0.250/32, fd77:77:77::fa/128. Администратор должен проверить адреса и зарегистрировать этот ключ. Отключи рабочий VPN перед подключением."
+                : "\nПередай этот ключ один раз администратору. После регистрации нажми «Подключить»."))
             .setPositiveButton("Копировать", (d,w) -> {
                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("WireGuard public key", key));

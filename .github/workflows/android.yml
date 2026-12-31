@@ -1,18 +1,13 @@
-name: Android debug APK
+name: VPN Radar parallel test APK
 on:
   push:
-    branches: [main, 'development/0.1.6']
-  pull_request:
+    branches: ['testing/0.1.6-parallel']
   workflow_dispatch:
-    inputs:
-      stable_signing:
-        description: 'Build non-debuggable APK with the permanent signing key'
-        type: boolean
-        default: false
 permissions:
   contents: read
 env:
-  APK_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.stable_signing && 'VPN-Radar-0.1.6-TV-signed' || 'VPN-Radar-0.1.6-TV-debug' }}
+  APK_NAME: VPN-Radar-0.1.6-TV-test-signed
+  APP_ID: com.vpnradar.android.test
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -32,15 +27,14 @@ jobs:
           gradle-version: '8.13'
       - name: Test server device policy
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server -v
-      - name: Build temporary debug APK
-        if: github.event_name != 'workflow_dispatch' || !inputs.stable_signing
-        run: gradle --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-      - name: Check signed build branch
-        if: github.event_name == 'workflow_dispatch' && inputs.stable_signing
+      - name: Check parallel test branch
+        run: test "$GITHUB_REF" = 'refs/heads/testing/0.1.6-parallel'
+      - name: Build original-package emulator fixture
         run: |
-          test "$GITHUB_REF" = 'refs/heads/development/0.1.6' || { echo 'Permanent signing is only enabled on the development branch'; exit 1; }
-      - name: Build permanently signed release APK
-        if: github.event_name == 'workflow_dispatch' && inputs.stable_signing
+          gradle --no-daemon :app:assembleDebug
+          mkdir -p coexistence-fixture
+          cp app/build/outputs/apk/debug/app-debug.apk coexistence-fixture/original-package-fixture.apk
+      - name: Build permanently signed parallel test APK
         env:
           KEYSTORE_B64: ${{ secrets.VPN_RADAR_SIGNING_KEYSTORE }}
           VPN_RADAR_SIGNING_PASSWORD: ${{ secrets.VPN_RADAR_SIGNING_PASSWORD }}
@@ -52,19 +46,18 @@ jobs:
           trap 'rm -f "$VPN_RADAR_SIGNING_FILE"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$VPN_RADAR_SIGNING_FILE"
           unset KEYSTORE_B64
-          gradle --no-daemon -PpermanentSigning=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+          gradle --no-daemon -PparallelTest=true -PpermanentSigning=true :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
       - name: Verify APK signature and checksum
         env:
           EXPECTED_CERT: ${{ vars.VPN_RADAR_SIGNING_CERT_SHA256 }}
         run: |
           set -eu
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          if [ "$APK_NAME" = VPN-Radar-0.1.6-TV-signed ]; then
-            APK=app/build/outputs/apk/release/app-release.apk
-            test -n "$EXPECTED_CERT" || { echo 'Missing expected certificate fingerprint'; exit 1; }
-            actual=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | awk -F ': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
-            test "$actual" = "$EXPECTED_CERT" || { echo 'Unexpected APK signing certificate'; exit 1; }
-          fi
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -n "$EXPECTED_CERT" || { echo 'Missing expected certificate fingerprint'; exit 1; }
+          actual=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | awk -F ': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}')
+          test "$actual" = "$EXPECTED_CERT" || { echo 'Unexpected APK signing certificate'; exit 1; }
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='$APP_ID'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "application-label:'VPN Radar Test'"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           mkdir -p dist
           cp "$APK" "dist/$APK_NAME.apk"
@@ -74,8 +67,12 @@ jobs:
           name: ${{ env.APK_NAME }}
           path: dist/
           if-no-files-found: error
-      - name: Compile internal developer build (not distributed)
-        run: gradle --no-daemon -PdeveloperTools=true :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-fixture-not-for-installation
+          path: coexistence-fixture/
+          retention-days: 1
+          if-no-files-found: error
   smoke:
     needs: build
     runs-on: ubuntu-24.04
@@ -85,6 +82,10 @@ jobs:
         with:
           name: ${{ env.APK_NAME }}
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-fixture-not-for-installation
+          path: coexistence-fixture
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -97,14 +98,17 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
+            adb install coexistence-fixture/original-package-fixture.apk
             adb install "dist/$APK_NAME.apk"
-            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
-            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
+            adb shell pm path com.vpnradar.android | grep -q package:
+            adb shell pm path "$APP_ID" | grep -q package:
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$APP_ID" | grep -Fq "$APP_ID/com.vpnradar.android.MainActivity"
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p "$APP_ID" | grep -Fq "$APP_ID/com.vpnradar.android.MainActivity"
             adb shell wm size 1080x1920
             adb shell wm density 420
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.vpnradar.android/.MainActivity
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP_ID/com.vpnradar.android.MainActivity"
             sleep 4
-            adb shell pidof com.vpnradar.android
+            adb shell pidof "$APP_ID"
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/vpn-radar.xml
             grep -q 'VPN выключен' /tmp/vpn-radar.xml
@@ -136,9 +140,9 @@ jobs:
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/key.xml
             python3 -c 'import re, xml.etree.ElementTree as ET; print(next(m.group() for n in ET.parse("/tmp/key.xml").iter("node") if (m:=re.search(r"[A-Za-z0-9+/]{43}=", n.get("text","")))))' > /tmp/public-key
-            adb shell am force-stop com.vpnradar.android
+            adb shell am force-stop "$APP_ID"
             adb install -r "dist/$APK_NAME.apk"
-            adb shell am start -W -n com.vpnradar.android/.MainActivity
+            adb shell am start -W -n "$APP_ID/com.vpnradar.android.MainActivity"
             sleep 4
             adb shell uiautomator dump /sdcard/vpn-radar.xml
             adb pull /sdcard/vpn-radar.xml /tmp/restart.xml
@@ -158,6 +162,10 @@ jobs:
         with:
           name: ${{ env.APK_NAME }}
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-fixture-not-for-installation
+          path: coexistence-fixture
       - name: Choose an available TV image
         id: tv
         run: |
@@ -186,11 +194,14 @@ jobs:
             adb shell pm list features | grep -q android.software.leanback
             adb shell wm size 1280x720
             adb shell wm density 160
+            adb install coexistence-fixture/original-package-fixture.apk
             adb install "dist/$APK_NAME.apk"
-            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p com.vpnradar.android | grep -q 'com.vpnradar.android/.MainActivity'
-            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n com.vpnradar.android/.MainActivity
+            adb shell pm path com.vpnradar.android | grep -q package:
+            adb shell pm path "$APP_ID" | grep -q package:
+            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p "$APP_ID" | grep -Fq "$APP_ID/com.vpnradar.android.MainActivity"
+            adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n "$APP_ID/com.vpnradar.android.MainActivity"
             sleep 4
-            adb shell pidof com.vpnradar.android
+            adb shell pidof "$APP_ID"
             adb shell uiautomator dump /sdcard/vpn-radar-tv.xml
             adb pull /sdcard/vpn-radar-tv.xml /tmp/vpn-radar-tv.xml
             grep -q 'VPN выключен' /tmp/vpn-radar-tv.xml

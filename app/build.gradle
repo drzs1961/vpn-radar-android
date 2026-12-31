@@ -3,6 +3,8 @@ plugins {
 }
 // Only explicitly requested internal debug builds expose the developer profile tools.
 def developerTools = providers.gradleProperty('developerTools').map { it == 'true' }.getOrElse(false)
+def parallelTest = providers.gradleProperty('parallelTest').map { it == 'true' }.getOrElse(false)
+if (parallelTest && developerTools) throw new GradleException('Parallel test and developer tools cannot be combined')
 def permanentSigning = providers.gradleProperty('permanentSigning').map { it == 'true' }.getOrElse(false)
 def signingFile = System.getenv('VPN_RADAR_SIGNING_FILE')
 def signingPassword = System.getenv('VPN_RADAR_SIGNING_PASSWORD')
@@ -27,12 +29,15 @@ android {
     namespace 'com.vpnradar.android'
     compileSdk 36
     defaultConfig {
-        applicationId 'com.vpnradar.android'
+        applicationId (parallelTest ? 'com.vpnradar.android.test' : 'com.vpnradar.android')
         minSdk 26
         targetSdk 36
         versionCode 7
-        versionName '0.1.6'
-        manifestPlaceholders = [appLabel: 'VPN Radar']
+        versionName (parallelTest ? '0.1.6-test' : '0.1.6')
+        manifestPlaceholders = [appLabel: parallelTest ? 'VPN Radar Test' : 'VPN Radar',
+            appIcon: parallelTest ? '@drawable/ic_radar_test' : '@drawable/ic_radar',
+            appBanner: parallelTest ? '@drawable/tv_banner_test' : '@drawable/tv_banner']
+        buildConfigField 'boolean', 'PARALLEL_TEST', parallelTest.toString()
         buildConfigField 'boolean', 'DEVELOPER_TOOLS', 'false'
     }
     buildTypes {
@@ -40,7 +45,7 @@ android {
             if (developerTools) {
                 applicationIdSuffix '.developer'
                 versionNameSuffix '-developer'
-                manifestPlaceholders = [appLabel: 'VPN Radar Developer']
+                manifestPlaceholders = [appLabel: 'VPN Radar Developer', appIcon: '@drawable/ic_radar', appBanner: '@drawable/tv_banner']
                 buildConfigField 'boolean', 'DEVELOPER_TOOLS', 'true'
             }
         }
