@@ -6,6 +6,17 @@ import sqlite3
 
 PLANS = {2: (299, 1), 3: (404, 1), 4: (508, 2), 5: (658, 3)}
 
+RU_PLANS = {2: 14900, 3: 20100, 4: 25300, 5: 32800}  # kopecks, fixed RUB
+
+def price_minor(slots, currency, months=1):
+    if slots not in PLANS or currency not in ("CAD", "RUB") or months not in (1, 12):
+        raise ValueError("Invalid price selection")
+    monthly = RU_PLANS[slots] if currency == "RUB" else PLANS[slots][0]
+    if months == 1:
+        return monthly
+    quantum = 100 if currency == "RUB" else 1
+    return ((monthly * 12 * 85 + 50 * quantum) // (100 * quantum)) * quantum
+
 def initialize(db):
     db.execute("""CREATE TABLE IF NOT EXISTS device (
         account TEXT NOT NULL, device_id TEXT NOT NULL,
@@ -47,3 +58,4 @@ def remove_after_peer_revocation(db, account, device_id):
     with db:
         return bool(db.execute("DELETE FROM device WHERE account=? AND device_id=?",
                                (account, device_id)).rowcount)
+

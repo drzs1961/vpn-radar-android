@@ -33,8 +33,8 @@ android {
         applicationId (parallelTest ? 'com.vpnradar.android.test' : 'com.vpnradar.android')
         minSdk 26
         targetSdk 36
-        versionCode 11
-        versionName (parallelTest ? '0.1.10-test' : '0.1.10')
+        versionCode 12
+        versionName (parallelTest ? '0.1.11-test' : '0.1.11')
         manifestPlaceholders = [appLabel: parallelTest ? 'VPN Radar Test' : 'VPN Radar',
             appIcon: parallelTest ? '@drawable/ic_radar_test' : '@drawable/ic_radar',
             appBanner: parallelTest ? '@drawable/tv_banner_test' : '@drawable/tv_banner']
@@ -67,3 +67,4 @@ dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     testImplementation 'junit:junit:4.13.2'
 }
+

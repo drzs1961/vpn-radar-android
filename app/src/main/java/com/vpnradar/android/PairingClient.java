@@ -15,6 +15,15 @@ final class PairingClient {
         Code(String value, long expires) { this.value = value; this.expires = expires; }
     }
     static Code request(String endpoint, String publicKey) throws Exception {
+        JSONObject j = post(endpoint, new JSONObject().put("public_key",publicKey));
+        return parseCode(j);
+    }
+    static JSONObject enroll(String endpoint, String publicKey, String kind, String token) throws Exception {
+        URL url = new URL(endpoint);
+        if (!"/v2/enroll".equals(url.getPath())) throw new IllegalArgumentException("Expected v2 endpoint");
+        return post(endpoint, new JSONObject().put("public_key",publicKey).put("kind",kind).put("token",token));
+    }
+    private static JSONObject post(String endpoint, JSONObject request) throws Exception {
         URL url = new URL(endpoint);
         if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null
                 || url.getQuery() != null || url.getRef() != null)
@@ -27,7 +36,7 @@ final class PairingClient {
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("Accept", "application/json");
-        byte[] body = new JSONObject().put("public_key", publicKey).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] body = request.toString().getBytes(StandardCharsets.UTF_8);
         c.setFixedLengthStreamingMode(body.length);
         try {
             try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
@@ -41,13 +50,16 @@ final class PairingClient {
                     bytes.write(buffer, 0, n);
                 }
             }
-            JSONObject j = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+            return new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        } finally { c.disconnect(); }
+    }
+    static Code parseCode(JSONObject j) throws Exception {
             String code = j.getString("code");
             long expires = j.getLong("expires");
             long now = System.currentTimeMillis() / 1000L;
             if (!code.matches("[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}") || expires <= now || expires > now + 660)
                 throw new IllegalStateException("Invalid or expired code");
             return new Code(code, expires);
-        } finally { c.disconnect(); }
     }
 }
+

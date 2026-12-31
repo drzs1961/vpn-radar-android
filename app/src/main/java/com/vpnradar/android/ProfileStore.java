@@ -52,6 +52,32 @@ final class ProfileStore {
             Base64.decode(prefs.getString("iv", ""), Base64.DEFAULT)));
         return new String(cipher.doFinal(Base64.decode(data, Base64.DEFAULT)), StandardCharsets.UTF_8);
     }
+    String enrollmentToken(String publicKey) throws Exception {
+        String data = prefs.getString("enrollment_data", null);
+        if (data != null) {
+            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128,
+                Base64.decode(prefs.getString("enrollment_iv", ""), Base64.DEFAULT)));
+            org.json.JSONObject value = new org.json.JSONObject(new String(c.doFinal(
+                Base64.decode(data, Base64.DEFAULT)), StandardCharsets.UTF_8));
+            if (publicKey.equals(value.getString("key"))) return value.getString("token");
+        }
+        byte[] random = new byte[32];
+        new java.security.SecureRandom().nextBytes(random);
+        String token = Base64.encodeToString(random, Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, key(true));
+        byte[] encrypted = c.doFinal(new org.json.JSONObject().put("key",publicKey)
+            .put("token",token).toString().getBytes(StandardCharsets.UTF_8));
+        if (!prefs.edit().putString("enrollment_data",Base64.encodeToString(encrypted,Base64.NO_WRAP))
+            .putString("enrollment_iv",Base64.encodeToString(c.getIV(),Base64.NO_WRAP)).commit())
+            throw new IllegalStateException("Enrollment token save failed");
+        return token;
+    }
+    void resetEnrollmentToken() {
+        if (!prefs.edit().remove("enrollment_data").remove("enrollment_iv").commit())
+            throw new IllegalStateException("Enrollment reset failed");
+    }
     void clear() throws Exception {
         if (!prefs.edit().clear().commit()) throw new IllegalStateException("Profile delete failed");
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
@@ -59,3 +85,4 @@ final class ProfileStore {
         ks.deleteEntry(ALIAS);
     }
 }
+

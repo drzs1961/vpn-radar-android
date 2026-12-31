@@ -9,6 +9,11 @@ class Quotas(unittest.TestCase):
         self.db.close()
     def test_price_cents(self):
         self.assertEqual([PLANS[n][0] for n in range(2, 6)], [299, 404, 508, 658])
+    def test_regional_and_annual_prices(self):
+        from device_policy import price_minor
+        self.assertEqual([price_minor(i,"RUB") for i in range(2,6)], [14900,20100,25300,32800])
+        self.assertEqual(price_minor(2,"RUB",12),152000)
+        self.assertEqual(price_minor(2,"CAD",12),3050)
     def test_limit_and_release(self):
         self.assertTrue(register(self.db, 'a', 'phone', 'mobile', 2))
         self.assertFalse(register(self.db, 'a', 'phone2', 'mobile', 3))
@@ -27,3 +32,4 @@ class Quotas(unittest.TestCase):
         self.assertEqual(len(list_devices(self.db,'a')), 5)
         self.assertEqual(list_devices(self.db,'b'), [])
 if __name__ == '__main__': unittest.main()
+

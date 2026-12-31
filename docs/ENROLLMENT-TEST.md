@@ -1,0 +1,18 @@
+# Isolated test deployment (not production)
+The v2 application and server implement a manual trusted-admin grant and approval flow. Use a new dedicated test interface **wg-radar-test**, a new key and distinct UDP port. Never point at wg0, reuse its key, or modify its routes. The pool is 10.78.0.0/24 and fd77:78::/64; check these do not overlap any existing networks. Server addresses .1 and ::1 are reserved. Actual NAT, IPv6 routing, forwarding, firewall, TLS hostname, service identities and backups must be verified on the VPS before enabling. Do not expose the Python port.
+
+Protocol:
+- POST /v2/enroll {public_key, kind: tv|mobile, token: randomly generated 32 bytes encoded as unpadded base64url}. Repeat with same token/key/kind to retrieve state. Device keeps private key and token locally; DB stores only token hash. Code expires in ten minutes.
+- POST /v2/status {token}; never use code as authorization or return private keys. Both routes require HTTPS at a trusted reverse proxy. Only publish these two paths, apply per-IP rate limits, timeouts, body-size limits and disable body/token logging. The built-in global limit is additional protection only, not a production abuse solution.
+- Local trusted administrator first grants an account a plan and expiry (epoch seconds), confirms the displayed code and device kind, then approves. Device kind is self-reported: administrator must verify before approval; this is not payment/account authentication.
+- Reconcile against the dedicated interface. The persistent SQLite database is desired state: approved -> provisioning -> active only after peer verification; revoke/expiry -> revoking -> revoked only after removal. Reconcile again after errors. No overwrite of differing existing key or overlapping address; never remove a peer not in the database with matching addresses. Do not manually manage the same interface concurrently.
+- Run HTTP under a dedicated non-root service account with a private DB directory (0700), never public admin endpoints. Run local grant/approval/reconciliation with trusted administrator access. Ensure correct DB ownership and access (root-run reconciliation must not leave the service DB inaccessible); operationalize with a single privileged reconciliation worker and systemd timer on startup and at least every minute. Do not enable SaveConfig on the test interface: DB is source of truth. Ensure reconciliation succeeds before exposing HTTP after restart, and stop enrollment HTTP when worker fails. No guarantee of immediate expiry enforcement while the worker is down.
+- Example admin CLI (substitute verified values):
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db grant ACCOUNT 2 EXPIRY_EPOCH
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db approve ACCOUNT CODE --server-key TEST_PUBLIC_KEY --kind tv
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db reconcile --server-key TEST_PUBLIC_KEY
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db list ACCOUNT
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db revoke ACCOUNT DEVICE_PUBLIC_KEY
+  python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db reconcile --server-key TEST_PUBLIC_KEY
+- HTTP service command (non-root): python3 server/enrollment_service.py --db /PRIVATE/PATH/test.db serve --server-key TEST_PUBLIC_KEY --endpoint TEST_HOST:TEST_UDP_PORT
+- Android requires explicit HTTPS build URL. Payment, self-service account authentication, fleet scaling and production hardening are not yet integrated. Test with simulated WireGuard adapter first; actual test interface, TLS and TV handshake still require VPS access.

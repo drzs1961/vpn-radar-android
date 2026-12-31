@@ -162,7 +162,9 @@ public final class MainActivity extends Activity {
             else if (!hasProfile) {
                 if (!profileInvalid) createPersonalProfile();
             } else {
-                if (BuildConfig.PARALLEL_TEST) {
+                if (BuildConfig.PARALLEL_TEST && !BuildConfig.PAIRING_URL.isEmpty()) {
+                    showEnrollment(true);
+                } else if (BuildConfig.PARALLEL_TEST) {
                     dialog().setTitle(tr("Тестовое подключение", "Test connection"))
                         .setMessage(tr("Сначала отключи рабочий VPN Radar и убедись, что администратор зарегистрировал отдельный тестовый профиль. Android поддерживает один активный VPN.", "Disconnect the working VPN Radar first and confirm that the administrator registered a separate test profile. Android supports one active VPN."))
                         .setNegativeButton(tr("Отмена", "Cancel"), null)
@@ -256,6 +258,7 @@ public final class MainActivity extends Activity {
             showPairingUnavailable(tr("Сервис коротких кодов ещё не настроен. Для текущего теста доступен открытый ключ.", "Short-code service is not configured yet. The public key is available for this test."));
             return;
         }
+        if (BuildConfig.PARALLEL_TEST) { showEnrollment(false); return; }
         AlertDialog loading = dialog().setTitle(tr("Код активации", "Activation code"))
             .setMessage(tr("Получаем код…", "Requesting code…"))
             .setNegativeButton(tr("Отмена", "Cancel"), null).create();
@@ -286,6 +289,63 @@ public final class MainActivity extends Activity {
                 });
             }
         }, "pairing-code").start();
+    }
+
+    private void showEnrollment(boolean connectAfter) {
+        if (busy || up || !stateKnown || profileInvalid || publicKey == null || !BuildConfig.PARALLEL_TEST) return;
+        busy = true; render();
+        final String expectedKey = publicKey;
+        AlertDialog loading = dialog().setTitle(tr("Код активации", "Activation code"))
+            .setMessage(tr("Проверяем регистрацию…", "Checking enrollment…")).setCancelable(false).create();
+        loading.show();
+        vpn.worker.execute(() -> {
+            org.json.JSONObject result = null;
+            try {
+                String saved = vpn.store.load();
+                if (vpn.isUp() || !expectedKey.equals(PersonalProfiles.publicKey(saved)))
+                    throw new IllegalStateException("Profile changed");
+                String token = vpn.store.enrollmentToken(expectedKey);
+                result = PairingClient.enroll(BuildConfig.PAIRING_URL, expectedKey, tv ? "tv" : "mobile", token);
+                String state = result.getString("state");
+                if ("active".equals(state)) {
+                    vpn.store.savePersonal(PersonalProfiles.withEnrollment(saved,result));
+                } else if ("expired".equals(state) || "revoked".equals(state)) {
+                    vpn.store.resetEnrollmentToken();
+                } else if ("waiting".equals(state)) {
+                    PairingClient.parseCode(result);
+                }
+            } catch (Exception e) { result = null; }
+            final org.json.JSONObject response = result;
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                loading.dismiss(); busy = false; refresh();
+                if (response == null) {
+                    dialog().setTitle(tr("Код активации", "Activation code"))
+                        .setMessage(tr("Не удалось проверить регистрацию. Проверь интернет и повтори.", "Could not verify enrollment. Check internet and retry."))
+                        .setPositiveButton(tr("Закрыть", "Close"), null).show();
+                    return;
+                }
+                String state = response.optString("state");
+                if ("active".equals(state)) {
+                    AlertDialog.Builder confirmed = dialog().setTitle(tr("Устройство зарегистрировано", "Device registered"))
+                        .setMessage(tr("Тестовый профиль получен. Перед подключением отключи рабочий VPN Radar.", "Test profile received. Disconnect the working VPN Radar before connecting."))
+                        .setNegativeButton(tr("Закрыть", "Close"), null);
+                    if (connectAfter) confirmed.setPositiveButton(tr("Подключить", "Connect"), (d,w) -> requestVpnConnection());
+                    confirmed.show();
+                } else if ("waiting".equals(state)) {
+                    String code = response.optString("code");
+                    dialog().setTitle(tr("Код активации", "Activation code"))
+                        .setMessage(code + "\n" + tr("Передай код администратору. Действует 10 минут с момента выдачи.", "Give the code to your administrator. Valid for 10 minutes from issuance."))
+                        .setPositiveButton(tr("Проверить", "Check"), (d,w) -> showEnrollment(connectAfter))
+                        .setNegativeButton(tr("Закрыть", "Close"), null).show();
+                } else {
+                    dialog().setTitle(tr("Код активации", "Activation code"))
+                        .setMessage(tr("Регистрация пока не подтверждена или её срок истёк. Повтори проверку.", "Enrollment is not confirmed or has expired. Check again."))
+                        .setPositiveButton(tr("Проверить", "Check"), (d,w) -> showEnrollment(connectAfter))
+                        .setNegativeButton(tr("Закрыть", "Close"), null).show();
+                }
+            });
+        });
     }
 
     private void showPairingUnavailable(String reason) {
@@ -385,7 +445,7 @@ public final class MainActivity extends Activity {
         try { currency = java.util.Currency.getInstance(deviceLocale); }
         catch (IllegalArgumentException ignored) {}
         final java.util.Currency target = currency;
-        if (target == null || "CAD".equals(target.getCurrencyCode())) {
+        if (target == null || "CAD".equals(target.getCurrencyCode()) || "RU".equals(deviceLocale.getCountry())) {
             showPlanPrices(target, null);
             return;
         }
@@ -413,34 +473,37 @@ public final class MainActivity extends Activity {
 
     private void showPlanPrices(java.util.Currency target, CadRates.Quote quote) {
         final boolean cad = target != null && "CAD".equals(target.getCurrencyCode());
-        final boolean converted = target != null && !cad && quote != null;
+        final boolean russia = "RU".equals(deviceLocale.getCountry());
+        final boolean converted = !russia && target != null && !cad && quote != null;
         String[] plans = new String[4];
+        String[] monthly = new String[4];
+        String[] annual = new String[4];
         for (int i = 0; i < plans.length; i++) {
             int slots = i + 2;
             int cents = DevicePlans.monthlyCents(slots);
-            java.util.Currency shown = converted ? target : java.util.Currency.getInstance("CAD");
-            java.math.BigDecimal amount = CadPrice.convert(cents,
+            java.util.Currency shown = russia ? java.util.Currency.getInstance("RUB") : converted ? target : java.util.Currency.getInstance("CAD");
+            java.math.BigDecimal amount = russia ? java.math.BigDecimal.valueOf(DevicePlans.monthlyRubles(slots)) : CadPrice.convert(cents,
                 converted ? quote.rate : java.math.BigDecimal.ONE, shown.getDefaultFractionDigits());
             java.text.NumberFormat money = java.text.NumberFormat.getCurrencyInstance(deviceLocale);
             money.setCurrency(shown);
-            money.setMinimumFractionDigits(shown.getDefaultFractionDigits());
-            money.setMaximumFractionDigits(shown.getDefaultFractionDigits());
-            String price = (converted ? "≈ " : "") + money.format(amount) + " " + shown.getCurrencyCode()
-                + tr("/мес.", "/month");
+            money.setMinimumFractionDigits(russia ? 0 : shown.getDefaultFractionDigits());
+            money.setMaximumFractionDigits(russia ? 0 : shown.getDefaultFractionDigits());
+            String prefix = converted ? "≈ " : "";
+            String suffix = " " + shown.getCurrencyCode();
+            monthly[i] = prefix + money.format(amount) + suffix;
+            annual[i] = prefix + money.format(DevicePlans.annualAmount(amount).setScale(russia ? 0 : shown.getDefaultFractionDigits(), java.math.RoundingMode.HALF_UP)) + suffix;
+            String price = monthly[i] + tr("/мес.", "/month");
             plans[i] = String.format(uiLocale, tr("%d устройств • до %d телеф. • %s", "%d devices • up to %d phones • %s"),
                     slots, DevicePlans.phoneLimit(slots), price);
         }
-        String info = converted
+        String info = russia ? tr("Цены для России", "Russia prices") : converted
             ? tr("Курс CAD на ", "CAD rate as of ") + DateFormat.getDateInstance(DateFormat.SHORT, uiLocale).format(new Date(quote.updated * 1000L))
               + (quote.isFresh() ? "" : tr(" (сохранённый)", " (cached)"))
             : cad ? tr("Базовые цены CAD", "CAD base prices")
                   : tr("Курс недоступен • цены CAD", "Rate unavailable • CAD prices");
         AlertDialog.Builder builder = new AlertDialog.Builder(this)
             .setTitle(tr("Тарифы • ", "Plans • ") + info)
-            .setItems(plans, (dialog,index) -> new AlertDialog.Builder(this)
-                .setTitle(plans[index])
-                .setMessage(tr("Предварительная цена. Оплата пока не подключена.", "Estimated price. Payments are not connected yet."))
-                .setPositiveButton(tr("Закрыть", "Close"), null).show())
+            .setItems(plans, (dialog,index) -> showSubscriptionPeriod(index + 2, monthly[index], annual[index]))
             .setNegativeButton(tr("Назад", "Back"), null);
         if (converted) {
             builder.setNeutralButton("Rates By Exchange Rate API", (d,w) -> {
@@ -452,6 +515,17 @@ public final class MainActivity extends Activity {
         }
         builder.show();
     }
+    private void showSubscriptionPeriod(int slots, String monthly, String annual) {
+        String title = String.format(uiLocale, tr("%d устройств • до %d телеф.", "%d devices • up to %d phones"), slots, DevicePlans.phoneLimit(slots));
+        String[] periods = {tr("1 месяц • ", "1 month • ") + monthly,
+                            tr("1 год (−15%) • ", "1 year (−15%) • ") + annual};
+        dialog().setTitle(title).setItems(periods, (d,index) ->
+            dialog().setTitle(periods[index])
+                .setMessage(tr("Предварительная цена. Оплата пока не подключена.", "Estimated price. Payments are not connected yet."))
+                .setPositiveButton(tr("Закрыть", "Close"), null).show())
+            .setNegativeButton(tr("Назад", "Back"), (d,w) -> showPlans()).show();
+    }
+
     private void showCorner(ConnectionHealth.State state) {
         int color = state == ConnectionHealth.State.CONNECTED ? 0xff75a58a :
                 state == ConnectionHealth.State.CONNECTING ? 0xffc29a65 : 0xffb16f72;
@@ -641,3 +715,4 @@ public final class MainActivity extends Activity {
     }
     private void gap(LinearLayout p, int n) { View v = new View(this); p.addView(v, new LinearLayout.LayoutParams(1, dp(n))); }
 }
+
